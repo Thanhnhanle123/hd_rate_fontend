@@ -1,3 +1,5 @@
+// /api được Cloudflare Pages Function chuyển tiếp tới https://hd-rate.onrender.com.
+// Giữ cùng origin để cookie đăng nhập hoạt động và PROXY_SECRET không lộ ra trình duyệt.
 const $ = s => document.querySelector(s),
   root = $('#app'),
   dlg = $('#modal')

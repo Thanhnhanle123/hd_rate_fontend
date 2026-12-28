@@ -1,5 +1,7 @@
+const API_ORIGIN = 'https://hd-rate.onrender.com'
+
 export async function onRequest ({ request, env }) {
-  if (!env.API_ORIGIN || !env.PROXY_SECRET)
+  if (!env.PROXY_SECRET)
     return new Response(
       JSON.stringify({ error: 'Chưa cấu hình kết nối API' }),
       {
@@ -10,12 +12,11 @@ export async function onRequest ({ request, env }) {
         }
       }
     )
-  const original = new URL(request.url),
-    base = new URL(env.API_ORIGIN)
-  if (base.protocol !== 'https:')
-    return new Response('Invalid API configuration', { status: 503 })
-  const url = new URL(original.pathname + original.search, base.origin),
-    headers = new Headers()
+  const original = new URL(request.url)
+  const url = new URL(API_ORIGIN)
+  url.pathname = original.pathname
+  url.search = original.search
+  const headers = new Headers()
   for (const key of [
     'content-type',
     'cookie',
