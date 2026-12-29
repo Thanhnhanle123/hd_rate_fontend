@@ -1,6 +1,4 @@
 'use strict';
-// /api được Cloudflare Pages Function chuyển tiếp tới https://hd-rate.onrender.com.
-// Giữ cùng origin để cookie đăng nhập hoạt động và PROXY_SECRET không lộ ra trình duyệt.
 const featureLabels={
   finance:'Tính trả góp',
   documents:'Kiểm tra chứng từ',
@@ -9,7 +7,8 @@ const featureLabels={
   targets:'Quản lý chỉ tiêu',
   schedule:'Lịch làm việc',
   address:'Chuyển đổi địa chỉ',
-  links:'Liên kết hỗ trợ'
+  links:'Liên kết hỗ trợ',
+  bonus:'Tính thưởng SI'
 };
 const $=id=>document.getElementById(id);
 const grid=$('plan-grid'),status=$('pricing-status'),message=$('status-message'),retry=$('retry'),comparison=$('comparison'),comparisonTable=$('comparison-table');

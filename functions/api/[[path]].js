@@ -1,7 +1,7 @@
 const API_ORIGIN = 'https://hd-rate.onrender.com'
-
-export async function onRequest ({ request, env }) {
-  if (!env.PROXY_SECRET)
+const PROXY_SECRET = ''
+export async function onRequest ({ request }) {
+  if (!PROXY_SECRET)
     return new Response(
       JSON.stringify({ error: 'Chưa cấu hình kết nối API' }),
       {
@@ -25,7 +25,7 @@ export async function onRequest ({ request, env }) {
     'accept'
   ])
     if (request.headers.has(key)) headers.set(key, request.headers.get(key))
-  headers.set('x-hd-proxy', env.PROXY_SECRET)
+  headers.set('x-hd-proxy', PROXY_SECRET)
   try {
     const response = await fetch(url, {
       method: request.method,
