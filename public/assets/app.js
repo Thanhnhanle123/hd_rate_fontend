@@ -644,7 +644,7 @@ function shell () {
         : 'Gói thuê chưa hoạt động') +
       '</p></div></aside><main class="main"><header class="topbar"><div class="crumb"><button class="btn sm mobile-menu" id="menu">☰</button><span>Workspace /</span><b id="routeTitle">' +
       title +
-      '</b></div><div class="top-actions"><a href="#notifications" class="btn ghost" aria-label="Thông báo">◉</a><a href="#profile" class="identity"><div class="avatar">' +
+      '</b></div><div class="top-actions"><a href="#notifications" class="btn ghost notification-link" aria-label="Thông báo"><span>◉</span><span id="notificationBadge" class="notification-badge" hidden></span></a><a href="#profile" class="identity"><div class="avatar">' +
       esc(user.name.slice(0, 1).toUpperCase()) +
       '</div><div><b>' +
       esc(user.name) +
@@ -1765,6 +1765,19 @@ async function adminBonus(v){
     render()
   })
 }
+function updateNotificationBadge (items) {
+  const badge = $('#notificationBadge')
+  if (!badge) return
+  const unread = items.filter(item => !item.read).length
+  badge.textContent = unread > 99 ? '99+' : String(unread)
+  badge.hidden = unread === 0
+}
+function base64UrlToBytes (value) {
+  const padding = '='.repeat((4 - (value.length % 4)) % 4),
+    base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/'),
+    raw = atob(base64)
+  return Uint8Array.from(raw, char => char.charCodeAt(0))
+}
 const pages = {
   dashboard: async v => {
     if (!allowed('crm')) {
@@ -2775,42 +2788,144 @@ const pages = {
     })
   },
   notifications: async v => {
-    const a = await api('/notifications')
+    const [notifications, pushConfig] = await Promise.all([
+      api('/notifications'),
+      api('/notifications/push-config')
+    ])
+    const pushSupported =
+        'Notification' in window &&
+        'serviceWorker' in navigator &&
+        'PushManager' in window,
+      registration = pushSupported
+        ? await navigator.serviceWorker.getRegistration('/')
+        : null,
+      subscription = registration
+        ? await registration.pushManager.getSubscription()
+        : null,
+      ios = /iPhone|iPad|iPod/.test(navigator.userAgent),
+      installed =
+        navigator.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches,
+      iosNeedsInstall = ios && !installed,
+      permission = pushSupported ? window.Notification.permission : 'unsupported',
+      items = notifications.filter(
+        item => settings.reminders || item.type !== 'followup'
+      )
+    if (pushConfig.enabled && subscription)
+      await api('/notifications/push-subscriptions', 'POST', {
+        subscription: subscription.toJSON()
+      })
+    updateNotificationBadge(items)
+    const pushMessage = !pushConfig.enabled
+        ? 'Máy chủ chưa cấu hình thông báo push. Cần thêm khóa VAPID ở backend.'
+        : iosNeedsInstall
+        ? 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính (iOS 16.4 trở lên) trước khi bật push.'
+        : !pushSupported
+        ? 'Trình duyệt này chưa hỗ trợ thông báo push.'
+        : permission === 'denied'
+        ? 'Thông báo đang bị chặn trong cài đặt trình duyệt.'
+        : subscription
+        ? 'Thiết bị này đang nhận thông báo.'
+        : 'Bật để nhận thông báo khi có lịch đến hạn hoặc sự kiện mới.',
+      disablePushButton =
+        !subscription &&
+        (!pushConfig.enabled ||
+          !pushSupported ||
+          permission === 'denied' ||
+          iosNeedsInstall),
+      unread = items.some(item => !item.read),
+      itemsHtml = items
+        .map(x =>
+          x.type === 'system'
+            ? '<div class="listitem"><div class="tool-icon">◉</div><div><b>' +
+              esc(x.title) +
+              '</b><p>' +
+              date(x.created_at) +
+              ' · ' +
+              esc(x.body) +
+              '</p></div>' +
+              pill(x.read ? 'Đã đọc' : 'Mới') +
+              '</div>'
+            : '<div class="listitem"><div class="tool-icon">◉</div><div><b>' +
+              esc(x.name) +
+              '</b><p>' +
+              date(x.followup_date) +
+              ' · ' +
+              esc(x.note || x.status) +
+              '</p></div>' +
+              pill(x.read ? 'Đã đọc' : 'Mới') +
+              '</div>'
+        )
+        .join('')
     if (
       !content(
         heading(
           'Thông báo',
-          'Lịch hẹn chăm sóc đã đến hạn.',
-          btn('Đánh dấu đã đọc', 'id="markRead"')
+          'Lịch chăm sóc và các cập nhật quan trọng trong tài khoản.',
+          btn('Đánh dấu đã đọc', 'id="markRead"' + (unread ? '' : ' disabled'))
         ) +
           card(
-            '',
-            !settings.reminders
-              ? note('Thông báo đang tắt. Bật lại trong cài đặt.')
-              : a.length
-              ? a
-                  .map(
-                    x =>
-                      '<div class="listitem"><div class="tool-icon">◉</div><div><b>' +
-                      esc(x.name) +
-                      '</b><p>' +
-                      date(x.followup_date) +
-                      ' · ' +
-                      esc(x.note || x.status) +
-                      '</p></div>' +
-                      pill(x.read ? 'Đã đọc' : 'Mới') +
-                      '</div>'
-                  )
-                  .join('')
-              : empty(
-                  'Không có lịch đến hạn',
-                  'Thông báo sẽ xuất hiện khi đến ngày hẹn.'
-                )
+            'Thông báo trên thiết bị',
+            note(pushMessage, !pushConfig.enabled || !pushSupported || permission === 'denied') +
+              (iosNeedsInstall
+                ? note('Cài ứng dụng ra Màn hình chính để bật push trên iPhone/iPad.')
+                : '') +
+              btn(
+                subscription
+                  ? 'Tắt thông báo trên thiết bị này'
+                  : 'Bật thông báo trên thiết bị này',
+                'id="togglePush"' + (disablePushButton ? ' disabled' : ''),
+                !subscription && !disablePushButton
+              )
+          ) +
+          card(
+            'Hộp thư thông báo',
+            (!settings.reminders
+              ? note('Nhắc lịch chăm sóc đang tắt. Bật lại trong Cài đặt để nhận nhắc hẹn.')
+              : '') +
+              (itemsHtml ||
+                empty(
+                  'Chưa có thông báo',
+                  'Thông báo lịch chăm sóc và cập nhật tài khoản sẽ xuất hiện ở đây.'
+                ))
           ),
         v
       )
     )
       return
+    action('togglePush', async () => {
+      try {
+        if (subscription) {
+          await api('/notifications/push-subscriptions', 'DELETE', {
+            endpoint: subscription.endpoint
+          })
+          await subscription.unsubscribe()
+          toast('Đã tắt thông báo trên thiết bị này')
+        } else {
+          if (!pushConfig.publicKey)
+            throw Error('Máy chủ chưa cấu hình khóa push')
+          const permissionResult = await window.Notification.requestPermission()
+          if (permissionResult !== 'granted')
+            throw Error('Bạn chưa cấp quyền gửi thông báo')
+          await navigator.serviceWorker.register('/sw.js')
+          const ready = await navigator.serviceWorker.ready,
+            existing = await ready.pushManager.getSubscription(),
+            active =
+              existing ||
+              (await ready.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: base64UrlToBytes(pushConfig.publicKey)
+              }))
+          await api('/notifications/push-subscriptions', 'POST', {
+            subscription: active.toJSON()
+          })
+          toast('Đã bật thông báo trên thiết bị này')
+        }
+        render()
+      } catch (error) {
+        toast(error.message, true)
+      }
+    })
     action('markRead', async () => {
       await api('/notifications/read', 'POST')
       toast('Đã đánh dấu đã đọc')

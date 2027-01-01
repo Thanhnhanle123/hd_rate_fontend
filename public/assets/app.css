@@ -25,6 +25,9 @@ dialog #toast .toast span{min-width:0;overflow-wrap:anywhere}
 @keyframes backdrop-enter{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.content,.toast,.sidebar{transition:none!important}.content.page-enter,.content.is-loading:before,dialog.confirm-dialog,dialog.confirm-dialog::backdrop{animation:none!important}}
 @media(max-width:760px){dialog #toast .toast{left:12px;right:12px;top:max(10px,env(safe-area-inset-top));width:auto;max-width:none;justify-content:space-between}}
+.notification-link{position:relative}
+.notification-badge{position:absolute;top:0;right:0;display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border:2px solid var(--surface);border-radius:12px;background:#d92d20;color:white;font-size:9px;font-weight:750;line-height:1}
+.notification-badge[hidden]{display:none}
 
 /* SI bonus configuration editor */
 .bonus-config-grid{display:grid;gap:18px}.bonus-config-grid .card{min-width:0}.bonus-config-grid table{min-width:650px}.bonus-config-grid input{font-size:12px;padding:8px 7px}.card hr{border:0;border-top:1px solid var(--line);margin:16px 0}.card h3{margin-bottom:9px}
