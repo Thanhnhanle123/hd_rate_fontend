@@ -660,6 +660,12 @@ function shell () {
     setMenuOpen(!$('.sidebar').classList.contains('open'))
   )
   action('sidebarBackdrop', () => setMenuOpen(false))
+  const mainNav = $('#mainNav')
+  if (mainNav)
+    mainNav.onclick = event => {
+      if (event.target.closest('.nav-link'))
+        setMenuOpen(false)
+    }
   action('logout', logout)
 }
 async function startWorkspace () {
@@ -3027,12 +3033,14 @@ const pages = {
       : permission === 'denied'
       ? 'Thông báo đang bị chặn trong cài đặt trình duyệt.'
       : subscription
-      ? 'Thiết bị này đang nhận thông báo.'
-      : 'Bật để nhận thông báo khi có lịch đến hạn hoặc sự kiện mới.'
+      ? 'Thiết bị này đang nhận thông báo. Bỏ chọn để tắt trên thiết bị này.'
+      : 'Bật để nhận thông báo khi có lịch đến hạn hoặc sự kiện mới. Thay đổi áp dụng ngay.'
     if (
       !content(
-        heading('Cài đặt', 'Tùy chọn hiển thị và thông báo trên thiết bị.') +
-          '<div class="grid two">' +
+        heading(
+          'Cài đặt',
+          'Tùy chỉnh giao diện, nhắc lịch và thông báo trên thiết bị.'
+        ) +
           card(
             'Tùy chọn',
             '<form id="settingsForm" class="form"><div class="check-list">' +
@@ -3042,31 +3050,26 @@ const pages = {
                 'reminders',
                 !!settings.reminders
               ) +
+              check(
+                'Nhận thông báo trên thiết bị này',
+                'push',
+                !!subscription,
+                'id="pushToggle"' +
+                  (disablePushButton ? ' disabled' : '')
+              ) +
               '</div>' +
-              submit('Lưu cài đặt') +
-              '</form>'
-          ) +
-          card(
-            'Thông báo trên thiết bị',
-            note(
-              pushMessage,
-              !pushConfig.enabled ||
-                !pushSupported ||
-                permission === 'denied'
-            ) +
+              note(
+                pushMessage,
+                !pushConfig.enabled ||
+                  !pushSupported ||
+                  permission === 'denied'
+              ) +
               (iosNeedsInstall
                 ? note('Cài ứng dụng ra Màn hình chính để bật push trên iPhone/iPad.')
                 : '') +
-              btn(
-                subscription
-                  ? 'Tắt thông báo trên thiết bị này'
-                  : 'Bật thông báo trên thiết bị này',
-                'id="togglePush" type="button"' +
-                  (disablePushButton ? ' disabled' : ''),
-                !subscription && !disablePushButton
-              )
-          ) +
-          '</div>',
+              submit('Lưu cài đặt') +
+              '</form>'
+          ),
         v
       )
     )
@@ -3080,39 +3083,46 @@ const pages = {
       document.body.classList.toggle('dark', settings.dark)
       toast('Đã lưu cài đặt')
     })
-    action('togglePush', async () => {
-      try {
-        if (subscription) {
-          await api('/notifications/push-subscriptions', 'DELETE', {
-            endpoint: subscription.endpoint
-          })
-          await subscription.unsubscribe()
-          toast('Đã tắt thông báo trên thiết bị này')
-        } else {
-          if (!pushConfig.publicKey)
-            throw Error('Máy chủ chưa cấu hình khóa push')
-          const permissionResult = await window.Notification.requestPermission()
-          if (permissionResult !== 'granted')
-            throw Error('Bạn chưa cấp quyền gửi thông báo')
-          await navigator.serviceWorker.register('/sw.js')
-          const ready = await navigator.serviceWorker.ready,
-            existing = await ready.pushManager.getSubscription(),
-            active =
-              existing ||
-              (await ready.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: base64UrlToBytes(pushConfig.publicKey)
-              }))
-          await api('/notifications/push-subscriptions', 'POST', {
-            subscription: active.toJSON()
-          })
-          toast('Đã bật thông báo trên thiết bị này')
+    const pushToggle = $('#pushToggle')
+    if (pushToggle) {
+      pushToggle.onchange = async () => {
+        const enabled = pushToggle.checked
+        pushToggle.disabled = true
+        try {
+          if (!enabled && subscription) {
+            await api('/notifications/push-subscriptions', 'DELETE', {
+              endpoint: subscription.endpoint
+            })
+            await subscription.unsubscribe()
+            toast('Đã tắt thông báo trên thiết bị này')
+          } else if (enabled) {
+            if (!pushConfig.publicKey)
+              throw Error('Máy chủ chưa cấu hình khóa push')
+            const permissionResult = await window.Notification.requestPermission()
+            if (permissionResult !== 'granted')
+              throw Error('Bạn chưa cấp quyền gửi thông báo')
+            await navigator.serviceWorker.register('/sw.js')
+            const ready = await navigator.serviceWorker.ready,
+              existing = await ready.pushManager.getSubscription(),
+              active =
+                existing ||
+                (await ready.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: base64UrlToBytes(pushConfig.publicKey)
+                }))
+            await api('/notifications/push-subscriptions', 'POST', {
+              subscription: active.toJSON()
+            })
+            toast('Đã bật thông báo trên thiết bị này')
+          }
+          render()
+        } catch (error) {
+          pushToggle.checked = !enabled
+          pushToggle.disabled = disablePushButton
+          toast(error.message, true)
         }
-        render()
-      } catch (error) {
-        toast(error.message, true)
       }
-    })
+    }
   },
   support: async v =>
     content(
