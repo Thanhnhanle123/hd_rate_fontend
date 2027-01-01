@@ -55,6 +55,7 @@ let user = null,
   version = 0,
   calcState = null,
   packages = [],
+  weightGeneratorOpen = false,
   lastCustomerResult = null,
   bonusScheme = 'MC',
   bonusPeriod = today.slice(0, 7)
@@ -966,46 +967,55 @@ async function adminRates (v) {
       ]
     })
   )
-  if (
-    !content(
-      heading(
-        'Quản lý gói lãi suất',
-        'Cấu hình chương trình và điều kiện kỳ hạn lưu trong cơ sở dữ liệu.',
-        '<div class="row">' +
-          '<a class="btn" href="/createLoan.html" target="_blank" rel="noopener noreferrer">Tạo trọng số trả góp</a>' +
-          btn('+ Thêm gói', 'id="cfgNewRate"', true) +
-          '</div>'
-      ) +
-        cfgButtons('rates') +
-        card('Danh sách chương trình', packagesTable + cfgVersion(state)) +
-        (p
-          ? card(
-              'Kỳ hạn · ' + esc(p.label),
-              '<div class="between" style="margin-bottom:12px"><p>Chọn một gói ở bảng trên để sửa hệ số và hạn mức.</p>' +
-                btn('+ Thêm kỳ hạn', 'id="cfgNewTerm"', true) +
-                '</div>' +
-                table(
-                  [
-                    'Tháng',
-                    'Hệ số BH',
-                    'Trả trước (%)',
-                    'Khoản vay (đ)',
-                    'Thao tác'
-                  ],
-                  p.entries.map((t, i) => [
-                    num(t.tenor),
-                    t.coef == null ? '—' : esc(t.coef),
-                    cfgRange(t.minPercent, t.maxPercent),
-                    cfgRange(t.minLoan, t.maxLoan),
-                    editButtons('term', i, p.entries.length > 1)
-                  ])
-                )
+  const ratesContent =
+    heading(
+      'Quản lý gói lãi suất',
+      'Cấu hình chương trình và điều kiện kỳ hạn lưu trong cơ sở dữ liệu.',
+      '<div class="row">' +
+        (weightGeneratorOpen
+          ? ''
+          : btn('Tạo trọng số trả góp', 'id="openWeightGenerator"')) +
+        btn('+ Thêm gói', 'id="cfgNewRate"', true) +
+        '</div>'
+    ) +
+    cfgButtons('rates') +
+    card('Danh sách chương trình', packagesTable + cfgVersion(state)) +
+    (p
+      ? card(
+          'Kỳ hạn · ' + esc(p.label),
+          '<div class="between" style="margin-bottom:12px"><p>Chọn một gói ở bảng trên để sửa hệ số và hạn mức.</p>' +
+            btn('+ Thêm kỳ hạn', 'id="cfgNewTerm"', true) +
+            '</div>' +
+            table(
+              ['Tháng', 'Hệ số BH', 'Trả trước (%)', 'Khoản vay (đ)', 'Thao tác'],
+              p.entries.map((t, i) => [
+                num(t.tenor),
+                t.coef == null ? '—' : esc(t.coef),
+                cfgRange(t.minPercent, t.maxPercent),
+                cfgRange(t.minLoan, t.maxLoan),
+                editButtons('term', i, p.entries.length > 1)
+              ])
             )
-          : ''),
-      v
-    )
-  )
-    return
+        )
+      : '')
+  const pageContent = weightGeneratorOpen
+    ? '<div class="weight-workspace"><div class="weight-manager">' +
+      ratesContent +
+      '</div><aside class="weight-generator-pane card"><div class="between weight-generator-header"><div><h2>Tạo trọng số trả góp</h2><p>Nhập thông tin khoản vay và kỳ hạn để tính hệ số.</p></div>' +
+      btn('Đóng', 'id="closeWeightGenerator"') +
+      '</div><iframe title="Công cụ tạo trọng số trả góp" src="/createLoan.html?embed=1"></iframe></aside></div>'
+    : ratesContent
+  if (!content(pageContent, v)) return
+  if (weightGeneratorOpen)
+    action('closeWeightGenerator', () => {
+      weightGeneratorOpen = false
+      render()
+    })
+  else
+    action('openWeightGenerator', () => {
+      weightGeneratorOpen = true
+      render()
+    })
   action('cfgNewRate', () => ratePackageModal(state))
   action('cfgNewTerm', () => rateTermModal(state, selectedRate))
   cfgEvents('[data-pkg-select]', b => {

@@ -6,3 +6,7 @@
 
 /* SI bonus configuration editor */
 .bonus-config-grid{display:grid;gap:18px}.bonus-config-grid .card{min-width:0}.bonus-config-grid table{min-width:650px}.bonus-config-grid input{font-size:12px;padding:8px 7px}.card hr{border:0;border-top:1px solid var(--line);margin:16px 0}.card h3{margin-bottom:9px}
+
+/* Split view for rate management and installment-weight creation */
+.weight-workspace{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(420px,.92fr);gap:18px;align-items:start}.weight-manager{display:grid;align-content:start;gap:24px;min-width:0}.weight-generator-pane{position:sticky;top:88px;height:calc(100vh - 105px);min-height:580px;padding:16px;display:grid;grid-template-rows:auto minmax(0,1fr);gap:12px}.weight-generator-header h2{margin:0}.weight-generator-header p{font-size:12px;color:var(--muted);margin-top:4px}.weight-generator-pane iframe{width:100%;height:100%;min-height:0;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+@media(max-width:1100px){.weight-workspace{grid-template-columns:1fr}.weight-generator-pane{position:static;height:75vh;min-height:620px}}
