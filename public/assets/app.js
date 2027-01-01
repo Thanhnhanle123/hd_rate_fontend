@@ -9,6 +9,14 @@ const esc = v =>
         c
       ])
   )
+function syncToastLayer () {
+  const toastRoot = $('#toast'),
+    dialogs = Array.from(document.querySelectorAll('dialog[open]')),
+    activeDialog = dialogs[dialogs.length - 1],
+    destination = activeDialog || document.body
+  if (toastRoot.parentElement !== destination) destination.append(toastRoot)
+}
+dlg.addEventListener('close', syncToastLayer)
 const num = n => new Intl.NumberFormat('vi-VN').format(Number(n) || 0),
   money = n => num(n) + ' đ',
   date = v =>
@@ -146,6 +154,7 @@ function toast (msg, error = false) {
     dismiss = document.createElement('button')
   t.setAttribute('role', error ? 'alert' : 'status')
   t.setAttribute('aria-live', error ? 'assertive' : 'polite')
+  syncToastLayer()
   message.className = 'toast' + (error ? ' error' : '')
   text.textContent = String(msg)
   dismiss.className = 'toast-dismiss'
@@ -447,6 +456,7 @@ function showModal (title, body) {
     })
   }
   if (!dlg.open) dlg.showModal()
+  syncToastLayer()
   action('closeModal', async () => {
     if (
       dlg.dataset.dirty === '1' &&
@@ -470,6 +480,7 @@ function confirmAction (
     dialog.id = 'confirmDialog'
     dialog.className = 'confirm-dialog'
     dialog.setAttribute('aria-labelledby', 'confirmTitle')
+    dialog.addEventListener('close', syncToastLayer)
     document.body.append(dialog)
   }
   if (dialog.open) return Promise.resolve(false)
@@ -490,6 +501,7 @@ function confirmAction (
       settled = true
       dialog.removeEventListener('cancel', cancel)
       if (dialog.open) dialog.close()
+      syncToastLayer()
       resolve(confirmed)
     }
     const cancel = e => {
@@ -500,11 +512,13 @@ function confirmAction (
     dialog.querySelector('#confirmCancel').onclick = () => finish(false)
     dialog.querySelector('#confirmAccept').onclick = () => finish(true)
     dialog.showModal()
+    syncToastLayer()
     dialog.querySelector('#confirmCancel').focus()
   })
 }
 function closeModal () {
   if (dlg.open) dlg.close()
+  syncToastLayer()
 }
 function submit (label = 'Lưu thông tin') {
   return (
