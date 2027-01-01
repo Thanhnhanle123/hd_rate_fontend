@@ -971,7 +971,10 @@ async function adminRates (v) {
       heading(
         'Quản lý gói lãi suất',
         'Cấu hình chương trình và điều kiện kỳ hạn lưu trong cơ sở dữ liệu.',
-        btn('+ Thêm gói', 'id="cfgNewRate"', true)
+        '<div class="row">' +
+          '<a class="btn" href="/createLoan.html" target="_blank" rel="noopener noreferrer">Tạo trọng số trả góp</a>' +
+          btn('+ Thêm gói', 'id="cfgNewRate"', true) +
+          '</div>'
       ) +
         cfgButtons('rates') +
         card('Danh sách chương trình', packagesTable + cfgVersion(state)) +
