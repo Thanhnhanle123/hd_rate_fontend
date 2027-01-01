@@ -282,11 +282,13 @@ const area = (label, name, value = '') =>
   '" rows="3" maxlength="1000">' +
   esc(value) +
   '</textarea></label>'
-const check = (label, name, checked = false) =>
+const check = (label, name, checked = false, more = '') =>
   '<label><input type="checkbox" name="' +
   name +
   '" ' +
   (checked ? 'checked' : '') +
+  ' ' +
+  more +
   '> ' +
   label +
   '</label>'
@@ -874,6 +876,13 @@ function ratePackageModal (state, code = null) {
         'required'
       ) +
       '</div>' +
+      '<div style="margin:8px 0">' +
+      check(
+        'Gói này cho phép bảo hiểm khoản vay',
+        'insuranceAllowed',
+        p?.insuranceAllowed ?? false
+      ) +
+      '</div>' +
       (!p ? '<h3>Kỳ hạn đầu tiên</h3>' + termFields() : '') +
       cfgPermission() +
       submit('Lưu vào database') +
@@ -890,6 +899,7 @@ function ratePackageModal (state, code = null) {
       label: b.label,
       rate: Number(b.rate),
       fee: Number(b.fee),
+      insuranceAllowed: f.elements.insuranceAllowed.checked,
       validFrom: b.validFrom,
       validTo: b.validTo,
       entries: p ? value[code].entries : [parseTerm(b)]
@@ -931,6 +941,7 @@ async function adminRates (v) {
       'Tên chương trình',
       'Lãi tháng',
       'Phí tháng',
+      'Bảo hiểm',
       'Thời gian áp dụng',
       'Kỳ hạn',
       'Thao tác'
@@ -948,6 +959,7 @@ async function adminRates (v) {
         esc(q.label),
         esc(q.rate) + '%',
         money(q.fee),
+        q.insuranceAllowed ? 'Có' : 'Không',
         date(q.validFrom) + ' – ' + date(q.validTo),
         num(q.entries.length),
         editButtons('pkg', i)
@@ -1815,6 +1827,7 @@ const pages = {
     if (calcState && canFinance && calcState.result && !packages.some(p => p.id === calcState.input.packageId))
       calcState = null
     const initial = calcState?.input || {}
+    const initialPackage = packages.find(p => p.id === initial.packageId) || packages[0]
     const readyFinance = canFinance && options.length > 0
     const title = canFinance && canDocs ? 'Tính trả góp & chứng từ' : canFinance ? 'Tính trả góp' : 'Kiểm tra chứng từ'
     const left = card(
@@ -1828,7 +1841,7 @@ const pages = {
         '<div id="loanPreview" class="note" aria-live="polite">Khoản vay lại: —</div>' +
         (canFinance ? select('Chương trình lãi suất', 'packageId', options, initial.packageId || options[0]?.[0] || '') +
           field('Ngày sinh khách hàng (không bắt buộc)', 'dob', 'date', initial.dob || '') +
-          check('Có bảo hiểm khoản vay', 'insured', !!initial.insured) : '') +
+          check('Có bảo hiểm khoản vay', 'insured', initial.insured ?? !!initialPackage?.insured, initialPackage?.insured ? '' : 'disabled') : '') +
         (canDocs ? select('Dòng xe', 'vehicleType', [['normal','Thông thường'],['low_risk','Rủi ro thấp']], initial.vehicleType || 'normal') : '') +
         '<button class="btn primary full" type="submit" '+(!readyFinance&&!canDocs?'disabled':'')+'>'+
         (readyFinance && canDocs ? 'Tính góp & kiểm tra chứng từ' : readyFinance ? 'Tính khoản góp' : 'Kiểm tra chứng từ') + '</button></form>' +
@@ -1840,10 +1853,18 @@ const pages = {
       '<p class="caption">Đối chiếu chính sách hiện hành trước khi xử lý hồ sơ.</p>'
     ) : ''
     const resultsCard = canFinance ? card('Phương án trả góp','<div id="calcResult">'+empty('Chưa có kết quả','Nhập thông tin để xem kỳ hạn và khoản góp hàng tháng.')+'</div>') : ''
+    const suggestionsCard = canFinance ? card(
+      'Gợi ý tiền góp theo tỷ lệ trả trước',
+      '<div id="installmentSuggestions">' +
+        empty('Chưa có gợi ý', 'Nhập giá xe và chọn gói lãi suất.') +
+        '</div><p class="caption">Tiền trả trước trong bảng được làm tròn đến 1.000 đ.</p>'
+    ) : ''
     if (!content(heading(title, 'Nhập thông tin một lần để tra cứu các điều kiện theo gói thuê của bạn.') +
-          '<div class="grid calculator"><div class="grid" style="align-content:start">'+left+(canFinance?docsCard:'')+'</div><div class="grid" style="align-content:start">'+(canFinance?resultsCard:docsCard)+'</div></div>',v)) return
+          '<div class="grid calculator"><div class="grid" style="align-content:start">'+left+(canFinance?docsCard:'')+'</div><div class="grid" style="align-content:start">'+(canFinance?resultsCard+suggestionsCard:docsCard)+'</div></div>',v)) return
     const f = $('#calcForm')
-    let editRevision = 0
+    let editRevision = 0,
+      suggestionRevision = 0,
+      suggestionTimer
     const clearResults = () => {
       editRevision++
       calcState = null
@@ -1855,23 +1876,128 @@ const pages = {
       $('#loanPreview').textContent = f.elements.price.value && f.elements.down.value && Number.isFinite(price)&&Number.isFinite(down)&&price>down
         ? 'Khoản vay lại: '+money(price-down)+' · Trả trước '+(100*down/price).toFixed(1)+'%' : 'Khoản vay lại: —'
     }
+    const roundedDownPayment = (amount, price) =>
+      Math.min(Math.round(amount / 1000) * 1000, Math.floor(Math.max(0, price - 1) / 1000) * 1000)
+    const syncPercentFromDown = () => {
+      const price = moneyNumber(f.elements.price.value),
+        down = moneyNumber(f.elements.down.value),
+        percent = f.elements.percent
+      percent.querySelectorAll('[data-custom-percent]').forEach(x => x.remove())
+      if (!Number.isSafeInteger(price) || price <= 0 || !Number.isSafeInteger(down) || down < 0 || down >= price) {
+        percent.value = ''
+        return
+      }
+      const value = Number((down / price * 100).toFixed(6)),
+        standard = Array.from(percent.options).find(x => x.value !== '' && Number(x.value) === value)
+      if (standard) percent.value = standard.value
+      else {
+        const option = document.createElement('option')
+        option.value = String(value)
+        option.textContent = value + '% · Tự nhập'
+        option.dataset.customPercent = 'true'
+        percent.append(option)
+        percent.value = option.value
+      }
+    }
+    const renderSuggestions = rows => {
+      const tenors = [...new Set(rows.flatMap(x => x.rows.map(r => r.tenor)))].sort((a,b) => a-b)
+      if (!tenors.length) return empty('Không có phương án phù hợp', 'Thử đổi gói lãi suất, ngày sinh hoặc bảo hiểm.')
+      return table(
+        ['Trả trước', 'Số tiền trả trước', 'Khoản vay lại', ...tenors.map(x => x + ' tháng')],
+        rows.map(x => [
+          x.percent + '%',
+          money(x.down),
+          money(x.loan),
+          ...tenors.map(tenor => {
+            const term = x.rows.find(r => r.tenor === tenor)
+            return term ? money(term.monthly) : '—'
+          })
+        ])
+      )
+    }
+    const updateSuggestions = () => {
+      if (!canFinance) return
+      const request = ++suggestionRevision,
+        price = moneyNumber(f.elements.price.value),
+        packageId = f.elements.packageId?.value
+      clearTimeout(suggestionTimer)
+      if (!Number.isSafeInteger(price) || price <= 0 || !packageId) {
+        $('#installmentSuggestions').innerHTML = empty('Chưa có gợi ý', 'Nhập giá xe và chọn gói lãi suất.')
+        return
+      }
+      $('#installmentSuggestions').innerHTML = '<div class="loading">Đang lập bảng gợi ý…</div>'
+      suggestionTimer = setTimeout(async () => {
+        try {
+          const result = await api('/finance/suggestions', 'POST', {
+            price,
+            packageId,
+            dob: f.elements.dob.value || null,
+            insured: !!f.elements.insured?.checked
+          })
+          if (request !== suggestionRevision || v !== version || !user) return
+          $('#installmentSuggestions').innerHTML = renderSuggestions(result)
+        } catch (error) {
+          if (request === suggestionRevision && v === version && user)
+            $('#installmentSuggestions').innerHTML = note(error.message, true)
+        }
+      }, 250)
+    }
+    const insuredControl = f.elements.insured
+    let packageAllowsInsurance = !!initialPackage?.insured
+    const syncPackageInsurance = () => {
+      if (!insuredControl) return
+      const selected = packages.find(p => p.id === f.elements.packageId.value),
+        allowed = !!selected?.insured
+      if (!allowed) {
+        insuredControl.checked = false
+        insuredControl.disabled = true
+      } else {
+        insuredControl.disabled = false
+        if (!packageAllowsInsurance) insuredControl.checked = true
+      }
+      packageAllowsInsurance = allowed
+    }
     $('#percent').onchange = () => {
       if ($('#percent').value !== '') {
         const price = moneyNumber(f.elements.price.value)
-        if (Number.isFinite(price)) setMoneyValue(f.elements.down,Math.round(price*Number($('#percent').value)/100))
+        if (Number.isFinite(price)) setMoneyValue(f.elements.down,roundedDownPayment(price*Number($('#percent').value)/100,price))
       }
       preview(); clearResults()
     }
     f.elements.price.oninput = () => {
       if ($('#percent').value !== '') $('#percent').dispatchEvent(new Event('change'))
-      else {preview();clearResults()}
+      else {syncPercentFromDown();preview();clearResults()}
+      updateSuggestions()
     }
-    f.elements.down.oninput = () => {$('#percent').value='';preview();clearResults()}
-    for (const control of ['packageId','dob','insured','vehicleType']) {
-      if (f.elements[control]) f.elements[control].onchange = clearResults
+    f.elements.down.oninput = () => {syncPercentFromDown();preview();clearResults()}
+    f.elements.down.onblur = () => {
+      const down = moneyNumber(f.elements.down.value),
+        price = moneyNumber(f.elements.price.value)
+      if (f.elements.down.value && Number.isSafeInteger(down) && Number.isSafeInteger(price) && price > 0) {
+        setMoneyValue(f.elements.down, roundedDownPayment(down, price))
+        syncPercentFromDown()
+        preview()
+        clearResults()
+      }
     }
+    if (f.elements.packageId) f.elements.packageId.onchange = () => {
+      syncPackageInsurance()
+      clearResults()
+      updateSuggestions()
+    }
+    for (const control of ['dob','insured']) {
+      if (f.elements[control]) f.elements[control].onchange = () => {
+        clearResults()
+        updateSuggestions()
+      }
+    }
+    if (f.elements.vehicleType) f.elements.vehicleType.onchange = clearResults
+    syncPackageInsurance()
     bindForm('calcForm',async(b,f)=>{
-      const input={price:Number(b.price),down:Number(b.down),packageId:b.packageId||'',dob:b.dob||null,insured:!!f.elements.insured?.checked,vehicleType:b.vehicleType||'normal'}
+      const price=moneyNumber(f.elements.price.value),rawDown=moneyNumber(f.elements.down.value),
+        down=Number.isSafeInteger(price)&&price>0&&Number.isSafeInteger(rawDown)&&rawDown>=0?roundedDownPayment(rawDown,price):rawDown
+      if(Number.isSafeInteger(down))setMoneyValue(f.elements.down,down)
+      const input={price,down,packageId:b.packageId||'',dob:b.dob||null,insured:!!f.elements.insured?.checked,vehicleType:b.vehicleType||'normal'}
       if (!Number.isSafeInteger(input.price)||!Number.isSafeInteger(input.down)||input.price<=0||input.down<0||input.down>=input.price) throw Error('Giá xe phải lớn hơn số tiền trả trước và khoản vay phải lớn hơn 0.')
       const request=++editRevision
       calcState=null
@@ -1894,6 +2020,8 @@ const pages = {
       }
     })
     preview()
+    syncPercentFromDown()
+    updateSuggestions()
     if (calcState?.result && canFinance) calcResult()
     if (calcState?.documents && canDocs) renderQuoteDocs(calcState.documents,calcState.input)
   },
