@@ -53,6 +53,8 @@ let user = null,
   adminSearch = '',
   paymentPage = 1,
   version = 0,
+  contentLoadingTimer,
+  routeGuard = null,
   calcState = null,
   packages = [],
   weightGeneratorOpen = false,
@@ -139,10 +141,32 @@ async function api (path, method = 'GET', body) {
 }
 function toast (msg, error = false) {
   const t = $('#toast')
-  t.innerHTML =
-    '<div class="toast ' + (error ? 'error' : '') + '">' + esc(msg) + '</div>'
+  const message = document.createElement('div'),
+    text = document.createElement('span'),
+    dismiss = document.createElement('button')
+  t.setAttribute('role', error ? 'alert' : 'status')
+  t.setAttribute('aria-live', error ? 'assertive' : 'polite')
+  message.className = 'toast' + (error ? ' error' : '')
+  text.textContent = String(msg)
+  dismiss.className = 'toast-dismiss'
+  dismiss.type = 'button'
+  dismiss.setAttribute('aria-label', 'Đóng thông báo')
+  dismiss.textContent = '×'
+  dismiss.onclick = () => hideToast(message)
+  message.append(text, dismiss)
+  t.replaceChildren(message)
+  requestAnimationFrame(() => message.classList.add('show'))
   clearTimeout(toast.timer)
-  toast.timer = setTimeout(() => (t.innerHTML = ''), 3800)
+  toast.timer = setTimeout(() => hideToast(message), 4500)
+}
+function hideToast (message) {
+  const t = $('#toast')
+  clearTimeout(toast.timer)
+  clearTimeout(t.toastRemovalTimer)
+  message.classList.remove('show')
+  t.toastRemovalTimer = setTimeout(() => {
+    if (message.parentElement === t) message.remove()
+  }, 220)
 }
 const btn = (label, attrs = '', primary = false) =>
   '<button class="btn ' +
@@ -407,8 +431,77 @@ function showModal (title, body) {
     title +
     '</h2><button class="btn sm" id="closeModal">×</button></div>' +
     body
+  dlg.dataset.dirty = '0'
+  dlg.oninput = dlg.onchange = e => {
+    if (e.target.closest?.('form')) dlg.dataset.dirty = '1'
+  }
+  dlg.oncancel = e => {
+    if (dlg.dataset.dirty !== '1') return
+    e.preventDefault()
+    confirmAction('Bỏ các thay đổi chưa lưu?', {
+      title: 'Xác nhận đóng',
+      confirmText: 'Bỏ thay đổi',
+      destructive: true
+    }).then(discard => {
+      if (discard) closeModal()
+    })
+  }
   if (!dlg.open) dlg.showModal()
-  action('closeModal', () => dlg.close())
+  action('closeModal', async () => {
+    if (
+      dlg.dataset.dirty === '1' &&
+      !(await confirmAction('Bỏ các thay đổi chưa lưu?', {
+        title: 'Xác nhận đóng',
+        confirmText: 'Bỏ thay đổi',
+        destructive: true
+      }))
+    )
+      return
+    dlg.close()
+  })
+}
+function confirmAction (
+  message,
+  { title = 'Xác nhận', confirmText = 'Xác nhận', destructive = true } = {}
+) {
+  let dialog = $('#confirmDialog')
+  if (!dialog) {
+    dialog = document.createElement('dialog')
+    dialog.id = 'confirmDialog'
+    dialog.className = 'confirm-dialog'
+    dialog.setAttribute('aria-labelledby', 'confirmTitle')
+    document.body.append(dialog)
+  }
+  if (dialog.open) return Promise.resolve(false)
+  dialog.innerHTML =
+    '<div><h2 id="confirmTitle">' +
+    esc(title) +
+    '</h2><p>' +
+    esc(message) +
+    '</p></div><div class="actions"><button type="button" class="btn" id="confirmCancel">Quay lại</button><button type="button" class="btn ' +
+    (destructive ? 'danger' : 'primary') +
+    '" id="confirmAccept">' +
+    esc(confirmText) +
+    '</button></div>'
+  return new Promise(resolve => {
+    let settled = false
+    const finish = confirmed => {
+      if (settled) return
+      settled = true
+      dialog.removeEventListener('cancel', cancel)
+      if (dialog.open) dialog.close()
+      resolve(confirmed)
+    }
+    const cancel = e => {
+      e.preventDefault()
+      finish(false)
+    }
+    dialog.addEventListener('cancel', cancel)
+    dialog.querySelector('#confirmCancel').onclick = () => finish(false)
+    dialog.querySelector('#confirmAccept').onclick = () => finish(true)
+    dialog.showModal()
+    dialog.querySelector('#confirmCancel').focus()
+  })
 }
 function closeModal () {
   if (dlg.open) dlg.close()
@@ -520,26 +613,31 @@ function navMarkup () {
 }
 function shell () {
   const title = allNav().find(x => x[0] === route)?.[2] || 'Tổng quan'
-  root.innerHTML =
-    '<div class="layout"><aside class="sidebar"><div class="brand"><span class="brand-mark">N</span><div><strong>HD Rate Pro</strong><small>FINANCE WORKSPACE</small></div></div>' +
-    navMarkup() +
-    '<div class="sidebar-bottom"><b>' +
-    esc(user.role === 'admin' ? 'Quản trị viên' : user.plan || 'Chưa có gói') +
-    '</b><p>' +
-    (user.role === 'admin'
-      ? 'Quản lý toàn bộ hệ thống'
-      : user.subscribed
-      ? 'Còn hạn đến ' + date(user.expiresAt)
-      : 'Gói thuê chưa hoạt động') +
-    '</p></div></aside><main class="main"><header class="topbar"><div class="crumb"><button class="btn sm mobile-menu" id="menu">☰</button><span>Workspace /</span><b>' +
-    title +
-    '</b></div><div class="top-actions"><a href="#notifications" class="btn ghost" aria-label="Thông báo">◉</a><a href="#profile" class="identity"><div class="avatar">' +
-    esc(user.name.slice(0, 1).toUpperCase()) +
-    '</div><div><b>' +
-    esc(user.name) +
-    '</b><small>' +
-    esc(user.role === 'admin' ? 'Quản trị viên' : user.username) +
-    '</small></div></a><button class="btn sm" id="logout">Đăng xuất</button></div></header><div id="content" class="content"><div class="loading">Đang tải dữ liệu…</div></div></main></div>'
+  if ($('#content')) {
+    $('#mainNav').innerHTML = navMarkup()
+    $('#routeTitle').textContent = title
+  } else {
+    root.innerHTML =
+      '<div class="layout"><aside class="sidebar"><div class="brand"><span class="brand-mark">N</span><div><strong>HD Rate Pro</strong><small>FINANCE WORKSPACE</small></div></div><div class="sidebar-nav" id="mainNav">' +
+      navMarkup() +
+      '</div><div class="sidebar-bottom"><b>' +
+      esc(user.role === 'admin' ? 'Quản trị viên' : user.plan || 'Chưa có gói') +
+      '</b><p>' +
+      (user.role === 'admin'
+        ? 'Quản lý toàn bộ hệ thống'
+        : user.subscribed
+        ? 'Còn hạn đến ' + date(user.expiresAt)
+        : 'Gói thuê chưa hoạt động') +
+      '</p></div></aside><main class="main"><header class="topbar"><div class="crumb"><button class="btn sm mobile-menu" id="menu">☰</button><span>Workspace /</span><b id="routeTitle">' +
+      title +
+      '</b></div><div class="top-actions"><a href="#notifications" class="btn ghost" aria-label="Thông báo">◉</a><a href="#profile" class="identity"><div class="avatar">' +
+      esc(user.name.slice(0, 1).toUpperCase()) +
+      '</div><div><b>' +
+      esc(user.name) +
+      '</b><small>' +
+      esc(user.role === 'admin' ? 'Quản trị viên' : user.username) +
+      '</small></div></a><button class="btn sm" id="logout">Đăng xuất</button></div></header><div id="content" class="content" aria-busy="true"><div class="loading">Đang tải dữ liệu…</div></div></main></div>'
+  }
   action('menu', () => $('.sidebar').classList.toggle('open'))
   action('logout', logout)
 }
@@ -560,22 +658,31 @@ async function render () {
   if (route.startsWith('admin') && user.role !== 'admin') route = 'dashboard'
   const v = ++version
   shell()
-  const feature = allNav().find(x => x[0] === route)?.[3]
-  if (!allowed(feature)) {
-    content(
-      heading(
-        'Chức năng chưa khả dụng',
-        'Gói thuê hiện tại chưa có quyền hoặc đã hết hạn.'
-      ) +
-        card(
-          'Gói thuê bao',
-          note('Liên hệ quản trị viên để kích hoạt hoặc gia hạn.') +
-            link('Xem gói thuê', 'subscription', true)
-        )
-    )
-    return
+  const target = $('#content')
+  if (target) {
+    target.classList.remove('is-loading')
+    target.setAttribute('aria-busy', 'true')
+    clearTimeout(contentLoadingTimer)
+    contentLoadingTimer = setTimeout(() => {
+      if (v === version && target.isConnected) target.classList.add('is-loading')
+    }, 160)
   }
+  const feature = allNav().find(x => x[0] === route)?.[3]
   try {
+    if (!allowed(feature)) {
+      content(
+        heading(
+          'Chức năng chưa khả dụng',
+          'Gói thuê hiện tại chưa có quyền hoặc đã hết hạn.'
+        ) +
+          card(
+            'Gói thuê bao',
+            note('Liên hệ quản trị viên để kích hoạt hoặc gia hạn.') +
+              link('Xem gói thuê', 'subscription', true)
+          )
+      )
+      return
+    }
     const page = pages[route] || pages.dashboard
     await page(v)
   } catch (e) {
@@ -587,11 +694,25 @@ async function render () {
         )
       ),
         action('retry', render)
+  } finally {
+    if (v === version) {
+      clearTimeout(contentLoadingTimer)
+      const current = $('#content')
+      current?.classList.remove('is-loading')
+      current?.setAttribute('aria-busy', 'false')
+    }
   }
 }
 function content (html, v = version) {
-  if (v !== version || !$('#content')) return false
-  $('#content').innerHTML = html
+  const container = $('#content')
+  if (v !== version || !container) return false
+  clearTimeout(contentLoadingTimer)
+  container.classList.remove('is-loading', 'page-enter')
+  container.setAttribute('aria-busy', 'false')
+  container.innerHTML = html
+  requestAnimationFrame(() => {
+    if (container.isConnected) container.classList.add('page-enter')
+  })
   return true
 }
 function monthBind () {
@@ -724,8 +845,14 @@ async function cfgSave (key, state, value) {
     throw e
   }
 }
-function cfgDelete (key, state, change, msg) {
-  if (!confirm(msg + ' Dữ liệu sẽ thay đổi ngay trên server.')) return
+async function cfgDelete (key, state, change, msg) {
+  if (
+    !(await confirmAction(msg + ' Dữ liệu sẽ thay đổi ngay trên server.', {
+      title: 'Xác nhận xóa',
+      confirmText: 'Xóa'
+    }))
+  )
+    return
   const value = configClone(state.value)
   change(value)
   return cfgSave(key, state, value)
@@ -1007,7 +1134,17 @@ async function adminRates (v) {
     : ratesContent
   if (!content(pageContent, v)) return
   if (weightGeneratorOpen)
-    action('closeWeightGenerator', () => {
+    action('closeWeightGenerator', async () => {
+      if (
+        !(await confirmAction(
+          'Đóng công cụ tạo trọng số? Dữ liệu chưa lưu trong công cụ sẽ bị mất.',
+          {
+            title: 'Xác nhận đóng',
+            confirmText: 'Đóng'
+          }
+        ))
+      )
+        return
       weightGeneratorOpen = false
       render()
     })
@@ -1487,7 +1624,13 @@ async function adminConfig (v) {
       item = r.items.find(x => x.key === b.key)
     if (
       item.count > 0 &&
-      !confirm('Thay thế dữ liệu DB hiện tại bằng file đã chọn?')
+      !(await confirmAction(
+        'Thay thế dữ liệu DB hiện tại bằng file đã chọn?',
+        {
+          title: 'Xác nhận thay thế',
+          confirmText: 'Thay thế'
+        }
+      ))
     )
       return
     await api('/admin/config/' + b.key, 'PUT', {
@@ -2185,6 +2328,12 @@ const pages = {
         filterText = '',
         page = 0,
         dirty = false
+      routeGuard = () =>
+        !dirty ||
+        confirmAction('Bỏ các thay đổi lịch làm việc chưa lưu?', {
+          title: 'Xác nhận rời trang',
+          confirmText: 'Bỏ thay đổi'
+        })
       const pageSize = 40
       const drawScheduleManager = () => {
         const months = [...new Set(rows.map(x => x.day.slice(0, 7)))].sort().reverse()
@@ -2306,9 +2455,18 @@ const pages = {
             editScheduleEntry(Number(button.dataset.scheduleEdit))
         })
         document.querySelectorAll('[data-schedule-delete]').forEach(button => {
-          button.onclick = () => {
+          button.onclick = async () => {
             const index = Number(button.dataset.scheduleDelete)
-            if (!confirm('Xóa lịch của ' + rows[index].username + ' ngày ' + rows[index].day + '?'))
+            if (
+              !(await confirmAction(
+                'Xóa lịch của ' +
+                  rows[index].username +
+                  ' ngày ' +
+                  rows[index].day +
+                  '?',
+                { title: 'Xác nhận xóa', confirmText: 'Xóa' }
+              ))
+            )
               return
             rows.splice(index, 1)
             dirty = true
@@ -2344,7 +2502,17 @@ const pages = {
               )
             )
               throw Error('Có lịch không đúng cấu trúc username, day, location, shift')
-            if (!confirm('Nạp ' + imported.length + ' lịch vào trình chỉnh sửa? Dữ liệu hiện tại chưa lưu sẽ bị thay thế.'))
+            if (
+              !(await confirmAction(
+                'Nạp ' +
+                  imported.length +
+                  ' lịch vào trình chỉnh sửa? Dữ liệu hiện tại chưa lưu sẽ bị thay thế.',
+                {
+                  title: 'Xác nhận nạp dữ liệu',
+                  confirmText: 'Nạp dữ liệu'
+                }
+              ))
+            )
               return
             rows = imported.map(({ username, day, location, shift }) => ({
               username,
@@ -2391,7 +2559,16 @@ const pages = {
           } catch (error) {
             if (error.status === 409) {
               toast('Lịch đã được cập nhật nơi khác. Hãy tải lại trước khi lưu.', true)
-              if (confirm('Tải lại lịch mới và bỏ các thay đổi chưa lưu?')) render()
+              if (
+                await confirmAction(
+                  'Tải lại lịch mới và bỏ các thay đổi chưa lưu?',
+                  {
+                    title: 'Xác nhận bỏ thay đổi',
+                    confirmText: 'Tải lại'
+                  }
+                )
+              )
+                render()
               return
             }
             throw error
@@ -3163,7 +3340,14 @@ function customerModal (c = {}) {
   })
 }
 async function remove (path, msg) {
-  if (!confirm(msg)) return
+  const revoking = msg.startsWith('Thu hồi')
+  if (
+    !(await confirmAction(msg, {
+      title: revoking ? 'Xác nhận thu hồi' : 'Xác nhận xóa',
+      confirmText: revoking ? 'Thu hồi' : 'Xóa'
+    }))
+  )
+    return
   try {
     await api(path, 'DELETE')
     toast('Đã cập nhật')
@@ -3320,7 +3504,9 @@ function openQuoteExportModal(q,{mode='pdf',isCurrent=()=>true,onSuccess}={}){
   }
   f.elements.paperFee.oninput=preview
   f.elements.paintFee.oninput=preview
-  action('cancelQuoteExport',closeModal)
+  action('cancelQuoteExport',async()=>{
+    if(await confirmAction('Hủy thao tác xuất báo giá?',{title:'Xác nhận hủy',confirmText:'Hủy'}))closeModal()
+  })
   bindForm('quotePdfFeesForm',async(b)=>{
     if(!active())throw Error('Thông tin đã thay đổi. Vui lòng mở lại báo giá.')
     const fees=quoteFees(q,moneyNumber(b.paperFee),moneyNumber(b.paintFee))
@@ -3732,6 +3918,16 @@ async function sessionModal (u) {
         btn('Thu hồi tất cả phiên', 'id="revokeAll"', true)
     )
     action('revokeAll', async () => {
+      if (
+        !(await confirmAction(
+          'Thu hồi tất cả phiên đăng nhập của tài khoản này?',
+          {
+            title: 'Xác nhận thu hồi',
+            confirmText: 'Thu hồi'
+          }
+        ))
+      )
+        return
       await api('/admin/users/' + u.id + '/sessions', 'DELETE')
       closeModal()
       toast('Đã thu hồi tất cả phiên')
@@ -3740,9 +3936,32 @@ async function sessionModal (u) {
     toast(e.message, true)
   }
 }
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', async () => {
+  const restoreRoute = () =>
+    history.replaceState(
+      null,
+      '',
+      location.pathname + location.search + '#' + route
+    )
+  if (routeGuard && !(await routeGuard())) {
+    restoreRoute()
+    return
+  }
+  if (
+    dlg.open &&
+    dlg.dataset.dirty === '1' &&
+    !(await confirmAction('Bỏ các thay đổi chưa lưu?', {
+      title: 'Xác nhận rời trang',
+      confirmText: 'Bỏ thay đổi'
+    }))
+  ) {
+    restoreRoute()
+    return
+  }
+  routeGuard = null
   closeModal()
   render()
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 })
 ;(async () => {
   try {
