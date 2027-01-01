@@ -2013,7 +2013,7 @@ const pages = {
   },
   schedule: async v => {
     const r = await api('/schedule')
-    content(
+    if (!content(
       heading('Lịch làm việc', 'Lịch của tài khoản đang đăng nhập.') +
         card(
           'Lịch đã phân công',
@@ -2026,9 +2026,41 @@ const pages = {
                 'Chưa nhập lịch làm việc',
                 'Chưa có lịch làm việc trong database. Quản trị viên có thể nhập lịch được phép.'
               )
+        ) +
+        card(
+          'Đổi username đăng nhập',
+          '<form class="form" id="usernameForm">' +
+            field(
+              'Username mới',
+              'username',
+              'text',
+              user.username,
+              'required minlength="3" maxlength="40" pattern="[a-z0-9_.-]{3,40}" autocomplete="username"'
+            ) +
+            field(
+              'Mật khẩu hiện tại để xác nhận',
+              'currentPassword',
+              'password',
+              '',
+              'required maxlength="128" autocomplete="current-password"'
+            ) +
+            note(
+              'Đổi username sẽ cập nhật lịch đã phân công theo username cũ. Các phiên đăng nhập trên thiết bị khác sẽ bị đăng xuất.'
+            ) +
+            submit('Cập nhật username') +
+            '</form>'
         ),
       v
-    )
+    )) return
+    bindForm('usernameForm', async b => {
+      const result = await api('/profile/username', 'PATCH', {
+        username: b.username,
+        currentPassword: b.currentPassword
+      })
+      user.username = result.username
+      toast('Đã cập nhật username đăng nhập')
+      render()
+    })
   },
   address: async v => {
     if (
