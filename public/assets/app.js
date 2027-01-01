@@ -878,7 +878,7 @@ function ratePackageModal (state, code = null) {
       '</div>' +
       '<div style="margin:8px 0">' +
       check(
-        'Gói này cho phép bảo hiểm khoản vay',
+        'Gói này bắt buộc có bảo hiểm khoản vay',
         'insuranceAllowed',
         p?.insuranceAllowed ?? false
       ) +
@@ -941,7 +941,7 @@ async function adminRates (v) {
       'Tên chương trình',
       'Lãi tháng',
       'Phí tháng',
-      'Bảo hiểm',
+      'Bảo hiểm bắt buộc',
       'Thời gian áp dụng',
       'Kỳ hạn',
       'Thao tác'
@@ -959,7 +959,7 @@ async function adminRates (v) {
         esc(q.label),
         esc(q.rate) + '%',
         money(q.fee),
-        q.insuranceAllowed ? 'Có' : 'Không',
+        q.insuranceAllowed ? 'Bắt buộc' : 'Không',
         date(q.validFrom) + ' – ' + date(q.validTo),
         num(q.entries.length),
         editButtons('pkg', i)
@@ -1841,7 +1841,7 @@ const pages = {
         '<div id="loanPreview" class="note" aria-live="polite">Khoản vay lại: —</div>' +
         (canFinance ? select('Chương trình lãi suất', 'packageId', options, initial.packageId || options[0]?.[0] || '') +
           field('Ngày sinh khách hàng (không bắt buộc)', 'dob', 'date', initial.dob || '') +
-          check('Có bảo hiểm khoản vay', 'insured', initial.insured ?? !!initialPackage?.insured, initialPackage?.insured ? '' : 'disabled') : '') +
+          check('Bảo hiểm khoản vay (theo cấu hình gói)', 'insured', initial.insured ?? !!initialPackage?.insured, 'disabled') : '') +
         (canDocs ? select('Dòng xe', 'vehicleType', [['normal','Thông thường'],['low_risk','Rủi ro thấp']], initial.vehicleType || 'normal') : '') +
         '<button class="btn primary full" type="submit" '+(!readyFinance&&!canDocs?'disabled':'')+'>'+
         (readyFinance && canDocs ? 'Tính góp & kiểm tra chứng từ' : readyFinance ? 'Tính khoản góp' : 'Kiểm tra chứng từ') + '</button></form>' +
@@ -1943,19 +1943,11 @@ const pages = {
       }, 250)
     }
     const insuredControl = f.elements.insured
-    let packageAllowsInsurance = !!initialPackage?.insured
     const syncPackageInsurance = () => {
       if (!insuredControl) return
-      const selected = packages.find(p => p.id === f.elements.packageId.value),
-        allowed = !!selected?.insured
-      if (!allowed) {
-        insuredControl.checked = false
-        insuredControl.disabled = true
-      } else {
-        insuredControl.disabled = false
-        if (!packageAllowsInsurance) insuredControl.checked = true
-      }
-      packageAllowsInsurance = allowed
+      const selected = packages.find(p => p.id === f.elements.packageId.value)
+      insuredControl.checked = !!selected?.insured
+      insuredControl.disabled = true
     }
     $('#percent').onchange = () => {
       if ($('#percent').value !== '') {
