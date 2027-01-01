@@ -1467,7 +1467,7 @@ async function adminConfig (v) {
       return
     await api('/admin/config/' + b.key, 'PUT', {
       value,
-      revision: item.revision,
+      revision: item.revision ?? item.updatedAt,
       confirmPermission: true
     })
     toast('Đã nhập dữ liệu vào database')
@@ -2012,55 +2012,317 @@ const pages = {
       ))
   },
   schedule: async v => {
-    const r = await api('/schedule')
-    if (!content(
-      heading('Lịch làm việc', 'Lịch của tài khoản đang đăng nhập.') +
-        card(
-          'Lịch đã phân công',
-          r.available
-            ? table(
-                ['Ngày', 'Địa điểm / POS', 'Ca làm'],
-                r.rows.map(x => [date(x.day), esc(x.location), esc(x.shift)])
-              )
-            : empty(
-                'Chưa nhập lịch làm việc',
-                'Chưa có lịch làm việc trong database. Quản trị viên có thể nhập lịch được phép.'
-              )
+    const accountCard = card(
+      'Đổi username đăng nhập',
+      '<form class="form" id="usernameForm">' +
+        field(
+          'Username mới',
+          'username',
+          'text',
+          user.username,
+          'required minlength="3" maxlength="40" pattern="[a-z0-9_.\\-]{3,40}" autocomplete="username"'
         ) +
-        card(
-          'Đổi username đăng nhập',
-          '<form class="form" id="usernameForm">' +
-            field(
-              'Username mới',
-              'username',
-              'text',
-              user.username,
-              'required minlength="3" maxlength="40" pattern="[a-z0-9_.-]{3,40}" autocomplete="username"'
-            ) +
-            field(
-              'Mật khẩu hiện tại để xác nhận',
-              'currentPassword',
-              'password',
-              '',
-              'required maxlength="128" autocomplete="current-password"'
-            ) +
-            note(
-              'Đổi username sẽ cập nhật lịch đã phân công theo username cũ. Các phiên đăng nhập trên thiết bị khác sẽ bị đăng xuất.'
-            ) +
-            submit('Cập nhật username') +
-            '</form>'
-        ),
-      v
-    )) return
-    bindForm('usernameForm', async b => {
-      const result = await api('/profile/username', 'PATCH', {
-        username: b.username,
-        currentPassword: b.currentPassword
+        field(
+          'Mật khẩu hiện tại để xác nhận',
+          'currentPassword',
+          'password',
+          '',
+          'required maxlength="128" autocomplete="current-password"'
+        ) +
+        note(
+          'Đổi username sẽ cập nhật lịch đã phân công theo username cũ. Các phiên đăng nhập trên thiết bị khác sẽ bị đăng xuất.'
+        ) +
+        submit('Cập nhật username') +
+        '</form>'
+    )
+    const bindUsernameForm = () =>
+      bindForm('usernameForm', async b => {
+        const result = await api('/profile/username', 'PATCH', {
+          username: b.username,
+          currentPassword: b.currentPassword
+        })
+        user.username = result.username
+        toast('Đã cập nhật username đăng nhập')
+        render()
       })
-      user.username = result.username
-      toast('Đã cập nhật username đăng nhập')
-      render()
-    })
+    if (user.role === 'admin') {
+      const state = await api('/admin/config/schedule')
+      let rows = state.value,
+        filterMonth = '',
+        filterText = '',
+        page = 0,
+        dirty = false
+      const pageSize = 40
+      const drawScheduleManager = () => {
+        const months = [...new Set(rows.map(x => x.day.slice(0, 7)))].sort().reverse()
+        const filtered = rows
+          .map((row, index) => ({ row, index }))
+          .filter(({ row }) =>
+            (!filterMonth || row.day.startsWith(filterMonth)) &&
+            (!filterText ||
+              [row.username, row.day, row.location, row.shift]
+                .join(' ')
+                .toLowerCase()
+                .includes(filterText.toLowerCase()))
+          )
+        const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+        page = Math.min(page, pageCount - 1)
+        const visible = filtered.slice(page * pageSize, (page + 1) * pageSize)
+        const rowsHtml = visible.length
+          ? table(
+              ['Ngày', 'Username', 'Địa điểm / POS', 'Ca làm', 'Thao tác'],
+              visible.map(({ row, index }) => [
+                date(row.day),
+                esc(row.username),
+                esc(row.location),
+                esc(row.shift),
+                '<div class="row"><button class="btn sm" data-schedule-edit="' +
+                  index +
+                  '">Sửa</button><button class="btn sm danger" data-schedule-delete="' +
+                  index +
+                  '">Xóa</button></div>'
+              ])
+            )
+          : empty('Không có lịch phù hợp', 'Thử đổi tháng hoặc từ khóa tìm kiếm.')
+        if (
+          !content(
+            heading(
+              'Quản lý lịch làm việc',
+              'Thêm, chỉnh sửa hoặc xóa lịch theo username, ngày, địa điểm và ca làm.',
+              btn('+ Thêm lịch', 'id="scheduleAdd"', true)
+            ) +
+              card(
+                'Tìm lịch',
+                '<div class="grid two">' +
+                  select(
+                    'Tháng',
+                    'month',
+                    [['', 'Tất cả tháng'], ...months.map(x => [x, x])],
+                    filterMonth,
+                    'id="scheduleMonth"'
+                  ) +
+                  field(
+                    'Tìm username, POS hoặc ca',
+                    'search',
+                    'search',
+                    filterText,
+                    'id="scheduleSearch"'
+                  ) +
+                  '</div><div class="actions"><button class="btn" id="scheduleFilter" type="button">Lọc</button>' +
+                  '<button class="btn" id="scheduleImportButton" type="button">Nhập JSON</button>' +
+                  '<button class="btn" id="scheduleExport" type="button">Xuất JSON</button>' +
+                  '<button class="btn primary" id="scheduleSave" type="button" ' +
+                  (dirty ? '' : 'disabled') +
+                  '>Lưu thay đổi' +
+                  (dirty ? ' *' : '') +
+                  '</button></div><input id="scheduleImport" type="file" accept=".json,application/json" hidden>' +
+                  check('Tôi xác nhận có quyền chỉnh sửa và lưu dữ liệu lịch này.', 'schedulePermission') +
+                  '<p class="caption">' +
+                  num(filtered.length) +
+                  ' lịch đang hiển thị · ' +
+                  num(rows.length) +
+                  ' lịch trong dữ liệu' +
+                  (dirty ? ' · Có thay đổi chưa lưu' : '') +
+                  '</p>'
+              ) +
+              card(
+                'Danh sách lịch phân công',
+                rowsHtml +
+                  '<div class="actions"><button class="btn" id="schedulePrevious" type="button" ' +
+                  (page === 0 ? 'disabled' : '') +
+                  '>Trước</button><span class="caption">Trang ' +
+                  (page + 1) +
+                  ' / ' +
+                  pageCount +
+                  '</span><button class="btn" id="scheduleNext" type="button" ' +
+                  (page + 1 >= pageCount ? 'disabled' : '') +
+                  '>Sau</button></div>'
+              ) +
+              accountCard,
+            v
+          )
+        )
+          return
+        $('#scheduleMonth').onchange = e => {
+          filterMonth = e.target.value
+          page = 0
+          drawScheduleManager()
+        }
+        $('#scheduleFilter').onclick = () => {
+          filterText = $('#scheduleSearch').value.trim()
+          page = 0
+          drawScheduleManager()
+        }
+        $('#scheduleSearch').onkeydown = e => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            $('#scheduleFilter').click()
+          }
+        }
+        $('#schedulePrevious').onclick = () => {
+          page--
+          drawScheduleManager()
+        }
+        $('#scheduleNext').onclick = () => {
+          page++
+          drawScheduleManager()
+        }
+        $('#scheduleAdd').onclick = () => editScheduleEntry()
+        document.querySelectorAll('[data-schedule-edit]').forEach(button => {
+          button.onclick = () =>
+            editScheduleEntry(Number(button.dataset.scheduleEdit))
+        })
+        document.querySelectorAll('[data-schedule-delete]').forEach(button => {
+          button.onclick = () => {
+            const index = Number(button.dataset.scheduleDelete)
+            if (!confirm('Xóa lịch của ' + rows[index].username + ' ngày ' + rows[index].day + '?'))
+              return
+            rows.splice(index, 1)
+            dirty = true
+            drawScheduleManager()
+          }
+        })
+        $('#scheduleImportButton').onclick = () => $('#scheduleImport').click()
+        $('#scheduleImport').onchange = async e => {
+          try {
+            const file = e.target.files[0]
+            if (!file) return
+            if (file.size > 480000) throw Error('File JSON tối đa 480 KB')
+            const imported = JSON.parse(await file.text())
+            if (!Array.isArray(imported))
+              throw Error('JSON lịch làm việc phải là một danh sách')
+            if (
+              imported.length > 20000 ||
+              !imported.every(
+                x =>
+                  x &&
+                  typeof x.username === 'string' &&
+                  /^[a-z0-9_.-]{3,40}$/.test(x.username) &&
+                  typeof x.day === 'string' &&
+                  /^\d{4}-\d{2}-\d{2}$/.test(x.day) &&
+                  !Number.isNaN(Date.parse(x.day)) &&
+                  new Date(x.day + 'T00:00:00Z').toISOString().slice(0, 10) === x.day &&
+                  typeof x.location === 'string' &&
+                  x.location.trim() &&
+                  x.location.length <= 150 &&
+                  typeof x.shift === 'string' &&
+                  x.shift.trim() &&
+                  x.shift.length <= 80
+              )
+            )
+              throw Error('Có lịch không đúng cấu trúc username, day, location, shift')
+            if (!confirm('Nạp ' + imported.length + ' lịch vào trình chỉnh sửa? Dữ liệu hiện tại chưa lưu sẽ bị thay thế.'))
+              return
+            rows = imported.map(({ username, day, location, shift }) => ({
+              username,
+              day,
+              location,
+              shift
+            }))
+            dirty = true
+            filterMonth = ''
+            filterText = ''
+            page = 0
+            drawScheduleManager()
+          } catch (error) {
+            toast(error.message, true)
+          } finally {
+            e.target.value = ''
+          }
+        }
+        $('#scheduleExport').onclick = () => {
+          const file = new Blob([JSON.stringify(rows, null, 2)], {
+            type: 'application/json'
+          })
+          const link = document.createElement('a')
+          const url = URL.createObjectURL(file)
+          link.href = url
+          link.download = 'lich-lam-viec.json'
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+        }
+        $('#scheduleSave').onclick = async () => {
+          if (!document.querySelector('[name="schedulePermission"]').checked)
+            return toast('Cần xác nhận quyền chỉnh sửa dữ liệu.', true)
+          try {
+            const result = await api('/admin/config/schedule', 'PUT', {
+              value: rows,
+              revision: state.revision,
+              confirmPermission: true
+            })
+            state.revision = result.revision
+            state.updatedAt = result.updatedAt
+            dirty = false
+            toast('Đã lưu ' + num(result.count) + ' lịch làm việc')
+            drawScheduleManager()
+          } catch (error) {
+            if (error.status === 409) {
+              toast('Lịch đã được cập nhật nơi khác. Hãy tải lại trước khi lưu.', true)
+              if (confirm('Tải lại lịch mới và bỏ các thay đổi chưa lưu?')) render()
+              return
+            }
+            throw error
+          }
+        }
+        bindUsernameForm()
+      }
+      function editScheduleEntry (index = null) {
+        const current = index === null
+          ? { username: '', day: today, location: '', shift: '' }
+          : rows[index]
+        showModal(
+          index === null ? 'Thêm lịch làm việc' : 'Sửa lịch làm việc',
+          '<form class="form" id="scheduleEntryForm"><div class="grid two">' +
+            field('Username', 'username', 'text', current.username, 'required minlength="3" maxlength="40" pattern="[a-z0-9_.\\-]{3,40}"') +
+            field('Ngày làm việc', 'day', 'date', current.day, 'required') +
+            field('Địa điểm / POS', 'location', 'text', current.location, 'required maxlength="150"') +
+            field('Ca làm', 'shift', 'text', current.shift, 'required maxlength="80"') +
+            '</div>' +
+            submit('Lưu vào danh sách') +
+            '</form>'
+        )
+        bindForm('scheduleEntryForm', b => {
+          const entry = {
+            username: b.username.trim(),
+            day: b.day,
+            location: b.location.trim(),
+            shift: b.shift.trim()
+          }
+          if (index === null) rows.push(entry)
+          else rows[index] = entry
+          dirty = true
+          filterMonth = entry.day.slice(0, 7)
+          filterText = ''
+          page = 0
+          closeModal()
+          drawScheduleManager()
+        })
+      }
+      drawScheduleManager()
+      return
+    }
+    const r = await api('/schedule')
+    if (
+      !content(
+        heading('Lịch làm việc', 'Lịch của tài khoản đang đăng nhập.') +
+          card(
+            'Lịch đã phân công',
+            r.available
+              ? table(
+                  ['Ngày', 'Địa điểm / POS', 'Ca làm'],
+                  r.rows.map(x => [date(x.day), esc(x.location), esc(x.shift)])
+                )
+              : empty(
+                  'Chưa nhập lịch làm việc',
+                  'Chưa có lịch làm việc trong database. Quản trị viên có thể nhập lịch được phép.'
+                )
+          ) +
+          accountCard,
+        v
+      )
+    )
+      return
+    bindUsernameForm()
   },
   address: async v => {
     if (
@@ -3215,7 +3477,7 @@ function userModal (u, plans) {
             'username',
             'text',
             '',
-            'required pattern="[a-z0-9_.-]{3,40}" autocomplete="off"'
+            'required pattern="[a-z0-9_.\\-]{3,40}" autocomplete="off"'
           ) +
           field(
             'Mật khẩu tạm thời',
