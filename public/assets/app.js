@@ -1783,7 +1783,7 @@ const pages = {
       '<div class="grid two">' +
       card('1. Chỉ tiêu doanh số', field('Target MC (VNĐ)','mc','money',g.mc,'required min="0" max="10000000000"') + field('Target DL (VNĐ)','dl','money',g.dl,'required min="0" max="10000000000"') + note('Target MC khi tính thưởng MC được hiểu là MC + DL. Target DL dùng riêng chỉ tiêu DL.')) +
       card('2. Hệ số PR3 / PR6', '<h3>MC – Xe máy</h3><div class="grid two">' + field('PR3 MC (%)','mc_pr3','number',g.mc_pr3 ?? 95,'required min="0" max="1000" step="any"') + field('PR6 MC (%)','mc_pr6','number',g.mc_pr6 ?? 95,'required min="0" max="1000" step="any"') + '</div><div class="row">'+check('PR3 MC không áp dụng','mc_pr3_na',!!g.mc_pr3_na)+check('PR6 MC không áp dụng','mc_pr6_na',!!g.mc_pr6_na)+'</div><hr><h3>DL – Nhân viên tư vấn</h3><div class="grid two">' + field('PR3 DL (%)','dl_pr3','number',g.dl_pr3 ?? 95,'required min="0" max="1000" step="any"') + field('PR6 DL (%)','dl_pr6','number',g.dl_pr6 ?? 95,'required min="0" max="1000" step="any"') + '</div><div class="row">'+check('PR3 DL không áp dụng','dl_pr3_na',!!g.dl_pr3_na)+check('PR6 DL không áp dụng','dl_pr6_na',!!g.dl_pr6_na)+'</div>') +
-      card('3. Chỉ tiêu ngành hàng DL', '<div class="grid two">' + field('% Target ngành hàng chính MC/ED','main_industry_percent','number',g.main_industry_percent ?? 100,'required min="0" max="1000" step="any"') + field('% Target tổng','total_percent','number',g.total_percent ?? 100,'required min="0" max="1000" step="any"') + '</div><p class="caption">Hai tỷ lệ này được dùng để tra ma trận hệ số ngành hàng trong công thức thưởng DL.</p>') +
+      card('3. Tỷ lệ hoàn thành target', '<div class="grid two">' + field('% Target ngành hàng chính MC/ED','main_industry_percent','number',g.main_industry_percent ?? 0,'readonly step="any"') + field('% Target tổng','total_percent','number',g.total_percent ?? 0,'readonly step="any"') + '</div><p class="caption">Tự tính theo doanh số giải ngân trong tháng: ngành hàng chính = doanh số MC / Target MC; tổng = (doanh số MC + DL) / (Target MC + DL).</p>') +
       submit('Lưu chỉ tiêu và hệ số tháng') + '</form>' +
       '<div class="grid two">' + card('Tiến độ MC / 2W', bar('MC / 2W', sales.mc, Number(g.mc))) + card('Tiến độ DL', bar('DL', sales.dl, Number(g.dl))) + '</div>', v)) return
     monthBind()
@@ -1791,8 +1791,7 @@ const pages = {
       await api('/targets/' + month, 'PUT', {
         mc: Number(b.mc), dl: Number(b.dl),
         mc_pr3: Number(b.mc_pr3), mc_pr6: Number(b.mc_pr6), mc_pr3_na: f.elements.mc_pr3_na.checked, mc_pr6_na: f.elements.mc_pr6_na.checked,
-        dl_pr3: Number(b.dl_pr3), dl_pr6: Number(b.dl_pr6), dl_pr3_na: f.elements.dl_pr3_na.checked, dl_pr6_na: f.elements.dl_pr6_na.checked,
-        main_industry_percent: Number(b.main_industry_percent), total_percent: Number(b.total_percent)
+        dl_pr3: Number(b.dl_pr3), dl_pr6: Number(b.dl_pr6), dl_pr3_na: f.elements.dl_pr3_na.checked, dl_pr6_na: f.elements.dl_pr6_na.checked
       })
       toast('Đã lưu chỉ tiêu và hệ số tháng')
       render()
