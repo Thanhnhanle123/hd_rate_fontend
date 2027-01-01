@@ -2033,7 +2033,10 @@ const pages = {
         '<div class="grid two">' +
         field('Trả trước (VNĐ)', 'down', 'money', initial.down ?? '', 'min="0" required') +
         select('Tỷ lệ trả trước', 'percent', [['', 'Tự nhập'], ...Array.from({length:17}, (_,i)=>[i*5,i*5+'%'])], '', 'id="percent"') +
-        '</div>'+ 
+        '</div>' +
+        (canFinance
+          ? '<div class="installment-suggestions"><b>Gợi ý tiền góp theo tỷ lệ trả trước</b><p class="caption">Chọn một mức để điền cả tỷ lệ và số tiền trả trước.</p><div id="installmentSuggestions"><p class="caption">Nhập giá xe và chọn gói lãi suất để xem gợi ý.</p></div></div>'
+          : '') +
         '<div id="loanPreview" class="note" aria-live="polite">Khoản vay lại: —</div>' +
         (canFinance ? select('Chương trình lãi suất', 'packageId', options, initial.packageId || options[0]?.[0] || '') +
           field('Ngày sinh khách hàng (không bắt buộc)', 'dob', 'date', initial.dob || '') +
@@ -2049,14 +2052,8 @@ const pages = {
       '<p class="caption">Đối chiếu chính sách hiện hành trước khi xử lý hồ sơ.</p>'
     ) : ''
     const resultsCard = canFinance ? card('Phương án trả góp','<div id="calcResult">'+empty('Chưa có kết quả','Nhập thông tin để xem kỳ hạn và khoản góp hàng tháng.')+'</div>') : ''
-    const suggestionsCard = canFinance ? card(
-      'Gợi ý tiền góp theo tỷ lệ trả trước',
-      '<div id="installmentSuggestions">' +
-        empty('Chưa có gợi ý', 'Nhập giá xe và chọn gói lãi suất.') +
-        '</div><p class="caption">Tiền trả trước trong bảng được làm tròn đến 1.000 đ.</p>'
-    ) : ''
     if (!content(heading(title, 'Nhập thông tin một lần để tra cứu các điều kiện theo gói thuê của bạn.') +
-          '<div class="grid calculator"><div class="grid" style="align-content:start">'+left+(canFinance?docsCard:'')+'</div><div class="grid" style="align-content:start">'+(canFinance?resultsCard+suggestionsCard:docsCard)+'</div></div>',v)) return
+          '<div class="grid calculator"><div class="grid" style="align-content:start">'+left+(canFinance?docsCard:'')+'</div><div class="grid" style="align-content:start">'+(canFinance?resultsCard:docsCard)+'</div></div>',v)) return
     const f = $('#calcForm')
     let editRevision = 0,
       suggestionRevision = 0,
@@ -2074,6 +2071,11 @@ const pages = {
     }
     const roundedDownPayment = (amount, price) =>
       Math.min(Math.round(amount / 1000) * 1000, Math.floor(Math.max(0, price - 1) / 1000) * 1000)
+    const suggestedDownPayment = (price, percent) =>
+      Math.min(
+        Math.ceil(price * percent / 10_000_000) * 100_000,
+        Math.floor(Math.max(0, price - 1) / 1000) * 1000
+      )
     const syncPercentFromDown = () => {
       const price = moneyNumber(f.elements.price.value),
         down = moneyNumber(f.elements.down.value),
@@ -2095,30 +2097,42 @@ const pages = {
         percent.value = option.value
       }
     }
+    let suggestionOptions = []
     const renderSuggestions = rows => {
-      const tenors = [...new Set(rows.flatMap(x => x.rows.map(r => r.tenor)))].sort((a,b) => a-b)
-      if (!tenors.length) return empty('Không có phương án phù hợp', 'Thử đổi gói lãi suất, ngày sinh hoặc bảo hiểm.')
-      return table(
-        ['Trả trước', 'Số tiền trả trước', 'Khoản vay lại', ...tenors.map(x => x + ' tháng')],
-        rows.map(x => [
-          x.percent + '%',
-          money(x.down),
-          money(x.loan),
-          ...tenors.map(tenor => {
-            const term = x.rows.find(r => r.tenor === tenor)
-            return term ? money(term.monthly) : '—'
-          })
-        ])
-      )
+      suggestionOptions = rows.filter(item => item.rows.length)
+      if (!suggestionOptions.length)
+        return empty('Không có phương án phù hợp', 'Thử đổi gói lãi suất, ngày sinh hoặc bảo hiểm.')
+      return '<div class="installment-suggestion-list">' +
+        suggestionOptions.map((item, index) => {
+          const percent = item.current
+            ? String(Number(item.percent.toFixed(2)))
+            : item.percent + ''
+          return '<button type="button" class="installment-suggestion-option" data-suggestion-index="' +
+            index +
+            '"><span><b>' +
+            percent +
+            '%</b> · Trả trước <strong>' +
+            money(item.down) +
+            '</strong>' +
+            (item.current ? ' ' + pill('Đang nhập') : '') +
+            '</span><span class="caption">Vay lại ' +
+            money(item.loan) +
+            ' · ' +
+            item.rows.map(row => row.tenor + 'T ' + money(row.monthly) + '/th').join(' · ') +
+            '</span></button>'
+        }).join('') +
+        '</div>'
     }
     const updateSuggestions = () => {
       if (!canFinance) return
       const request = ++suggestionRevision,
         price = moneyNumber(f.elements.price.value),
+        down = moneyNumber(f.elements.down.value),
         packageId = f.elements.packageId?.value
       clearTimeout(suggestionTimer)
+      suggestionOptions = []
       if (!Number.isSafeInteger(price) || price <= 0 || !packageId) {
-        $('#installmentSuggestions').innerHTML = empty('Chưa có gợi ý', 'Nhập giá xe và chọn gói lãi suất.')
+        $('#installmentSuggestions').innerHTML = '<p class="caption">Nhập giá xe và chọn gói lãi suất để xem gợi ý.</p>'
         return
       }
       $('#installmentSuggestions').innerHTML = '<div class="loading">Đang lập bảng gợi ý…</div>'
@@ -2126,6 +2140,7 @@ const pages = {
         try {
           const result = await api('/finance/suggestions', 'POST', {
             price,
+            down: Number.isSafeInteger(down) && down >= 0 && down < price ? down : null,
             packageId,
             dob: f.elements.dob.value || null,
             insured: !!f.elements.insured?.checked
@@ -2147,17 +2162,19 @@ const pages = {
     }
     $('#percent').onchange = () => {
       if ($('#percent').value !== '') {
-        const price = moneyNumber(f.elements.price.value)
-        if (Number.isFinite(price)) setMoneyValue(f.elements.down,roundedDownPayment(price*Number($('#percent').value)/100,price))
+        const price = moneyNumber(f.elements.price.value),
+          percent = Number($('#percent').value)
+        if (Number.isFinite(price))
+          setMoneyValue(f.elements.down, suggestedDownPayment(price, percent))
       }
-      preview(); clearResults()
+      preview(); clearResults(); updateSuggestions()
     }
     f.elements.price.oninput = () => {
       if ($('#percent').value !== '') $('#percent').dispatchEvent(new Event('change'))
       else {syncPercentFromDown();preview();clearResults()}
       updateSuggestions()
     }
-    f.elements.down.oninput = () => {syncPercentFromDown();preview();clearResults()}
+    f.elements.down.oninput = () => {syncPercentFromDown();preview();clearResults();updateSuggestions()}
     f.elements.down.onblur = () => {
       const down = moneyNumber(f.elements.down.value),
         price = moneyNumber(f.elements.price.value)
@@ -2166,8 +2183,36 @@ const pages = {
         syncPercentFromDown()
         preview()
         clearResults()
+        updateSuggestions()
       }
     }
+    const suggestionList = $('#installmentSuggestions')
+    if (suggestionList)
+      suggestionList.onclick = event => {
+        const button = event.target.closest('[data-suggestion-index]')
+        if (!button) return
+        const suggestion = suggestionOptions[Number(button.dataset.suggestionIndex)]
+        if (!suggestion) return
+        setMoneyValue(f.elements.down, suggestion.down)
+        const percent = f.elements.percent
+        percent.querySelectorAll('[data-custom-percent]').forEach(option => option.remove())
+        let option = Array.from(percent.options).find(
+          item => item.value !== '' && Number(item.value) === suggestion.percent
+        )
+        if (!option) {
+          option = document.createElement('option')
+          option.value = String(suggestion.percent)
+          option.textContent = String(
+            Number(suggestion.percent.toFixed(suggestion.current ? 2 : 0))
+          ) + '% · Tự nhập'
+          option.dataset.customPercent = 'true'
+          percent.append(option)
+        }
+        percent.value = option.value
+        preview()
+        clearResults()
+        updateSuggestions()
+      }
     if (f.elements.packageId) f.elements.packageId.onchange = () => {
       syncPackageInsurance()
       clearResults()
