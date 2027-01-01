@@ -3709,13 +3709,63 @@ function openQuoteExportModal(q,{mode='pdf',isCurrent=()=>true,onSuccess}={}){
     const fees=quoteFees(q,moneyNumber(b.paperFee),moneyNumber(b.paintFee))
     const exportQuote={...q,...fees,account_name:quoteAccount(owner),show_totals:!!f.elements.showTotals.checked}
     if(mode==='print')printQuote(exportQuote)
-    else await downloadQuotePdf(exportQuote,active)
+    else {
+      const file=await createQuotePdf(exportQuote,active)
+      if(!active())return
+      const installed=
+          navigator.standalone===true||
+          window.matchMedia('(display-mode: standalone)').matches,
+        canShareFile=
+          typeof navigator.canShare==='function'&&typeof navigator.share==='function'&&
+          navigator.canShare({files:[file]})
+      if(installed){
+        showQuotePdfReady(file,{canShare:canShareFile,onSuccess})
+        return
+      }
+      downloadQuoteFile(file)
+    }
     if(!active())return
     closeModal()
     toast(mode==='print'?'Đã mở báo giá để in.':'Đã tải PDF báo giá.')
     if(onSuccess)onSuccess()
   })
   preview()
+}
+function showQuotePdfReady(file,{canShare,onSuccess}){
+  showModal('PDF đã sẵn sàng',
+    '<p class="caption">Tệp đã tạo. Chọn Chia sẻ để lưu vào Tệp hoặc gửi qua ứng dụng khác; có thể đóng hộp thoại này để quay lại.</p>'+
+    '<div class="actions">'+
+    (canShare?
+      '<button type="button" class="btn primary" id="shareQuotePdf">Chia sẻ / Lưu PDF</button>':
+      '<button type="button" class="btn primary" id="downloadQuotePdf">Tải PDF</button>')+
+    '<button type="button" class="btn" id="closeQuotePdf">Đóng</button></div>')
+  const closeReady=()=>{
+    closeModal()
+    if(onSuccess)onSuccess()
+  }
+  action('closeQuotePdf',closeReady)
+  action('closeModal',closeReady)
+  dlg.oncancel=event=>{
+    event.preventDefault()
+    closeReady()
+  }
+  if(canShare)
+    action('shareQuotePdf',async()=>{
+      try{
+        await navigator.share({files:[file],title:'Báo giá trả góp'})
+        closeModal()
+        toast('Đã hoàn tất chia sẻ hoặc lưu PDF.')
+        if(onSuccess)onSuccess()
+      }catch(error){
+        if(error.name==='AbortError')return
+        throw error
+      }
+    })
+  else
+    action('downloadQuotePdf',()=>{
+      downloadQuoteFile(file)
+      toast('Đã tải báo giá PDF.')
+    })
 }
 function quoteModal () {
   const snapshot=calcState,rows=resultTerms(snapshot?.result)
@@ -3891,7 +3941,7 @@ function drawQuoteCanvas(q,terms,page,pages){
   for(const row of wrap(warning,w,22,400)){txt(row,x,fy,22,muted);fy+=29}
   return canvas
 }
-async function downloadQuotePdf(q,isCurrent=()=>true){
+async function createQuotePdf(q,isCurrent=()=>true){
   if(document.fonts?.ready)await document.fonts.ready
   if(!isCurrent())throw Error('Thông tin đã thay đổi. Vui lòng mở lại báo giá.')
   const terms=quoteTerms(q);if(!terms.length)throw Error('Báo giá không có kỳ hạn.')
@@ -3910,23 +3960,45 @@ async function downloadQuotePdf(q,isCurrent=()=>true){
   }
   const bytes=buildQuoteImagePdf(images,1240,1754)
   if(!isCurrent())throw Error('Thông tin đã thay đổi. Vui lòng mở lại báo giá.')
-  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a')
   const suffix=q.kind==='sales-preview'?
     new Date(Date.parse(q.created_at)+7*3600000).toISOString().slice(0,19).replace(/[:T]/g,'-'):
     String(q.id??'').replace(/[^a-zA-Z0-9_-]/g,'')
-  a.href=url;a.download=(q.kind==='sales-preview'?'BaoGia-TuVan-':'BaoGia-')+suffix+'.pdf'
+  return new File([bytes],(q.kind==='sales-preview'?'BaoGia-TuVan-':'BaoGia-')+suffix+'.pdf',{type:'application/pdf'})
+}
+function downloadQuoteFile(file){
+  const url=URL.createObjectURL(file),a=document.createElement('a')
+  a.href=url;a.download=file.name
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000)
 }
 function printQuote(q){
-  const terms=quoteTerms(q),loan=Number(q.price)-Number(q.down),fees=quoteFees(q,q.paper_fee??0,q.paint_fee??0),w=window.open('','_blank')
-  if(!w)throw Error('Cho phép mở cửa sổ in.')
+  const terms=quoteTerms(q),loan=Number(q.price)-Number(q.down),fees=quoteFees(q,q.paper_fee??0,q.paint_fee??0)
+  $('#quotePrintRoot')?.remove()
   const showTotals=q.show_totals!==false
   const rows=[['Giá xe',q.price],['Trả trước ('+(100*Number(q.down)/Number(q.price)).toFixed(1)+'%)',q.down],['Giấy tờ',fees.paper_fee],['Màu sơn',fees.paint_fee],['Tổng trả trước',fees.total_upfront],['Khoản vay lại',loan]]
   const info=(q.kind==='sales-preview'?'':'<p>'+esc(q.vehicle||'')+(q.customer?' · '+esc(q.customer):'')+'</p>')+'<p>Ngày báo giá: '+esc(date(q.created_at))+'<br>Tài khoản: '+esc(q.account_name||quoteAccount())+'</p>'
-  w.document.write('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Phiếu báo giá</title><style>@page{size:A4;margin:15mm}body{font:14px system-ui;color:#182946;max-width:760px;margin:24px auto;padding:10px}h1{color:#162849;margin:0;border-top:3px solid #255fe9;padding-top:13px}h2{margin:22px 0 8px;font-size:17px;color:#255fe9}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #dce4ef;text-align:right}td:first-child,th:first-child{text-align:left}th{background:#f0f4fb}thead{display:table-header-group}tr{break-inside:avoid}p{line-height:1.55}.footer{font-size:12px;color:#667}.emphasis{background:#eaf0ff;color:#255fe9;font-weight:700}</style><body><h1>BÁO GIÁ TRẢ GÓP</h1>'+info+
+  const printRoot=document.createElement('section')
+  printRoot.id='quotePrintRoot'
+  printRoot.innerHTML='<style>@page{size:A4;margin:15mm}#quotePrintRoot{font:14px system-ui;color:#182946;max-width:760px;margin:24px auto;padding:10px}#quotePrintRoot h1{color:#162849;margin:0;border-top:3px solid #255fe9;padding-top:13px}#quotePrintRoot h2{margin:22px 0 8px;font-size:17px;color:#255fe9}#quotePrintRoot table{width:100%;border-collapse:collapse}#quotePrintRoot td,#quotePrintRoot th{padding:10px;border-bottom:1px solid #dce4ef;text-align:right}#quotePrintRoot td:first-child,#quotePrintRoot th:first-child{text-align:left}#quotePrintRoot th{background:#f0f4fb}#quotePrintRoot thead{display:table-header-group}#quotePrintRoot tr{break-inside:avoid}#quotePrintRoot p{line-height:1.55}#quotePrintRoot .footer{font-size:12px;color:#667}#quotePrintRoot .emphasis{background:#eaf0ff;color:#255fe9;font-weight:700}</style><h1>BÁO GIÁ TRẢ GÓP</h1>'+info+
     '<h2>1. Giá xe và trả trước</h2><table>'+rows.map(([k,v])=>'<tr'+(k==='Tổng trả trước'?' class="emphasis"':'')+'><td>'+k+'</td><td><b>'+money(v)+'</b></td></tr>').join('')+'</table>'+
-    '<h2>2. Phương án trả góp</h2><p>Chương trình: '+esc(q.package_label||q.package_id)+' · Bảo hiểm: '+(q.insured?'Có':'Không')+'</p><table><thead><tr><th>Kỳ hạn</th><th>Góp / tháng</th>'+(showTotals?'<th>Tổng góp</th><th>Chênh lệch so với vay</th>':'')+'</tr></thead><tbody>'+terms.map(t=>'<tr><td>'+t.tenor+' tháng</td><td><b>'+money(t.monthly)+'</b></td>'+(showTotals?'<td>'+money(t.total)+'</td><td>'+money(t.total-loan)+'</td>':'')+'</tr>').join('')+'</tbody></table><p class="footer">'+(q.demo||q.package_id==='demo'?'Lãi suất minh họa. ':'')+'Số liệu dự kiến, không thay thế hợp đồng tín dụng hoặc xác nhận phê duyệt.</p></body></html>')
-  w.document.close();w.focus();w.print()
+    '<h2>2. Phương án trả góp</h2><p>Chương trình: '+esc(q.package_label||q.package_id)+' · Bảo hiểm: '+(q.insured?'Có':'Không')+'</p><table><thead><tr><th>Kỳ hạn</th><th>Góp / tháng</th>'+(showTotals?'<th>Tổng góp</th><th>Chênh lệch so với vay</th>':'')+'</tr></thead><tbody>'+terms.map(t=>'<tr><td>'+t.tenor+' tháng</td><td><b>'+money(t.monthly)+'</b></td>'+(showTotals?'<td>'+money(t.total)+'</td><td>'+money(t.total-loan)+'</td>':'')+'</tr>').join('')+'</tbody></table><p class="footer">'+(q.demo||q.package_id==='demo'?'Lãi suất minh họa. ':'')+'Số liệu dự kiến, không thay thế hợp đồng tín dụng hoặc xác nhận phê duyệt.</p>'
+  document.body.append(printRoot)
+  document.body.classList.add('printing-quote')
+  let cleaned=false,hidden=false
+  const cleanup=()=>{
+    if(cleaned)return
+    cleaned=true
+    window.removeEventListener('afterprint',cleanup)
+    document.body.classList.remove('printing-quote')
+    printRoot.remove()
+    document.removeEventListener('visibilitychange',onVisibilityChange)
+  }
+  const onVisibilityChange=()=>{
+    if(document.visibilityState==='hidden')hidden=true
+    else if(hidden)setTimeout(cleanup,250)
+  }
+  window.addEventListener('afterprint',cleanup,{once:true})
+  document.addEventListener('visibilitychange',onVisibilityChange)
+  try{window.print()}catch(error){cleanup();throw error}
 }
 function planModal (p = {}) {
   showModal(
