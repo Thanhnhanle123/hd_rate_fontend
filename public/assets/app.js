@@ -632,7 +632,7 @@ function shell () {
     $('#routeTitle').textContent = title
   } else {
     root.innerHTML =
-      '<div class="layout"><aside class="sidebar"><div class="brand"><span class="brand-mark">N</span><div><strong>HD Rate Pro</strong><small>FINANCE WORKSPACE</small></div></div><div class="sidebar-nav" id="mainNav">' +
+      '<div class="layout"><button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="Đóng menu"></button><aside class="sidebar"><div class="brand"><span class="brand-mark">N</span><div><strong>HD Rate Pro</strong><small>FINANCE WORKSPACE</small></div></div><div class="sidebar-nav" id="mainNav">' +
       navMarkup() +
       '</div><div class="sidebar-bottom"><b>' +
       esc(user.role === 'admin' ? 'Quản trị viên' : user.plan || 'Chưa có gói') +
@@ -652,7 +652,14 @@ function shell () {
       esc(user.role === 'admin' ? 'Quản trị viên' : user.username) +
       '</small></div></a><button class="btn sm" id="logout">Đăng xuất</button></div></header><div id="content" class="content" aria-busy="true"><div class="loading">Đang tải dữ liệu…</div></div></main></div>'
   }
-  action('menu', () => $('.sidebar').classList.toggle('open'))
+  const setMenuOpen = open => {
+    $('.sidebar').classList.toggle('open', open)
+    $('#sidebarBackdrop').classList.toggle('open', open)
+  }
+  action('menu', () =>
+    setMenuOpen(!$('.sidebar').classList.contains('open'))
+  )
+  action('sidebarBackdrop', () => setMenuOpen(false))
   action('logout', logout)
 }
 async function startWorkspace () {
@@ -2788,52 +2795,12 @@ const pages = {
     })
   },
   notifications: async v => {
-    const [notifications, pushConfig] = await Promise.all([
-      api('/notifications'),
-      api('/notifications/push-config')
-    ])
-    const pushSupported =
-        'Notification' in window &&
-        'serviceWorker' in navigator &&
-        'PushManager' in window,
-      registration = pushSupported
-        ? await navigator.serviceWorker.getRegistration('/')
-        : null,
-      subscription = registration
-        ? await registration.pushManager.getSubscription()
-        : null,
-      ios = /iPhone|iPad|iPod/.test(navigator.userAgent),
-      installed =
-        navigator.standalone === true ||
-        window.matchMedia('(display-mode: standalone)').matches,
-      iosNeedsInstall = ios && !installed,
-      permission = pushSupported ? window.Notification.permission : 'unsupported',
+    const notifications = await api('/notifications'),
       items = notifications.filter(
         item => settings.reminders || item.type !== 'followup'
       )
-    if (pushConfig.enabled && subscription)
-      await api('/notifications/push-subscriptions', 'POST', {
-        subscription: subscription.toJSON()
-      })
     updateNotificationBadge(items)
-    const pushMessage = !pushConfig.enabled
-        ? 'Máy chủ chưa cấu hình thông báo push. Cần thêm khóa VAPID ở backend.'
-        : iosNeedsInstall
-        ? 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính (iOS 16.4 trở lên) trước khi bật push.'
-        : !pushSupported
-        ? 'Trình duyệt này chưa hỗ trợ thông báo push.'
-        : permission === 'denied'
-        ? 'Thông báo đang bị chặn trong cài đặt trình duyệt.'
-        : subscription
-        ? 'Thiết bị này đang nhận thông báo.'
-        : 'Bật để nhận thông báo khi có lịch đến hạn hoặc sự kiện mới.',
-      disablePushButton =
-        !subscription &&
-        (!pushConfig.enabled ||
-          !pushSupported ||
-          permission === 'denied' ||
-          iosNeedsInstall),
-      unread = items.some(item => !item.read),
+    const unread = items.some(item => !item.read),
       itemsHtml = items
         .map(x =>
           x.type === 'system'
@@ -2865,20 +2832,6 @@ const pages = {
           btn('Đánh dấu đã đọc', 'id="markRead"' + (unread ? '' : ' disabled'))
         ) +
           card(
-            'Thông báo trên thiết bị',
-            note(pushMessage, !pushConfig.enabled || !pushSupported || permission === 'denied') +
-              (iosNeedsInstall
-                ? note('Cài ứng dụng ra Màn hình chính để bật push trên iPhone/iPad.')
-                : '') +
-              btn(
-                subscription
-                  ? 'Tắt thông báo trên thiết bị này'
-                  : 'Bật thông báo trên thiết bị này',
-                'id="togglePush"' + (disablePushButton ? ' disabled' : ''),
-                !subscription && !disablePushButton
-              )
-          ) +
-          card(
             'Hộp thư thông báo',
             (!settings.reminders
               ? note('Nhắc lịch chăm sóc đang tắt. Bật lại trong Cài đặt để nhận nhắc hẹn.')
@@ -2893,39 +2846,6 @@ const pages = {
       )
     )
       return
-    action('togglePush', async () => {
-      try {
-        if (subscription) {
-          await api('/notifications/push-subscriptions', 'DELETE', {
-            endpoint: subscription.endpoint
-          })
-          await subscription.unsubscribe()
-          toast('Đã tắt thông báo trên thiết bị này')
-        } else {
-          if (!pushConfig.publicKey)
-            throw Error('Máy chủ chưa cấu hình khóa push')
-          const permissionResult = await window.Notification.requestPermission()
-          if (permissionResult !== 'granted')
-            throw Error('Bạn chưa cấp quyền gửi thông báo')
-          await navigator.serviceWorker.register('/sw.js')
-          const ready = await navigator.serviceWorker.ready,
-            existing = await ready.pushManager.getSubscription(),
-            active =
-              existing ||
-              (await ready.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: base64UrlToBytes(pushConfig.publicKey)
-              }))
-          await api('/notifications/push-subscriptions', 'POST', {
-            subscription: active.toJSON()
-          })
-          toast('Đã bật thông báo trên thiết bị này')
-        }
-        render()
-      } catch (error) {
-        toast(error.message, true)
-      }
-    })
     action('markRead', async () => {
       await api('/notifications/read', 'POST')
       toast('Đã đánh dấu đã đọc')
@@ -3071,9 +2991,48 @@ const pages = {
       )
   },
   settings: async v => {
+    const pushConfig = await api('/notifications/push-config'),
+      pushSupported =
+        'Notification' in window &&
+        'serviceWorker' in navigator &&
+        'PushManager' in window,
+      registration = pushSupported
+        ? await navigator.serviceWorker.getRegistration('/')
+        : null,
+      subscription = registration
+        ? await registration.pushManager.getSubscription()
+        : null,
+      ios = /iPhone|iPad|iPod/.test(navigator.userAgent),
+      installed =
+        navigator.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches,
+      iosNeedsInstall = ios && !installed,
+      permission = pushSupported ? window.Notification.permission : 'unsupported',
+      disablePushButton =
+        !subscription &&
+        (!pushConfig.enabled ||
+          !pushSupported ||
+          permission === 'denied' ||
+          iosNeedsInstall)
+    if (pushConfig.enabled && subscription)
+      await api('/notifications/push-subscriptions', 'POST', {
+        subscription: subscription.toJSON()
+      })
+    const pushMessage = !pushConfig.enabled
+      ? 'Máy chủ chưa cấu hình thông báo push. Cần thêm khóa VAPID ở backend.'
+      : iosNeedsInstall
+      ? 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính (iOS 16.4 trở lên) trước khi bật push.'
+      : !pushSupported
+      ? 'Trình duyệt này chưa hỗ trợ thông báo push.'
+      : permission === 'denied'
+      ? 'Thông báo đang bị chặn trong cài đặt trình duyệt.'
+      : subscription
+      ? 'Thiết bị này đang nhận thông báo.'
+      : 'Bật để nhận thông báo khi có lịch đến hạn hoặc sự kiện mới.'
     if (
       !content(
-        heading('Cài đặt', 'Tùy chọn hiển thị được lưu theo tài khoản.') +
+        heading('Cài đặt', 'Tùy chọn hiển thị và thông báo trên thiết bị.') +
+          '<div class="grid two">' +
           card(
             'Tùy chọn',
             '<form id="settingsForm" class="form"><div class="check-list">' +
@@ -3086,7 +3045,28 @@ const pages = {
               '</div>' +
               submit('Lưu cài đặt') +
               '</form>'
-          ),
+          ) +
+          card(
+            'Thông báo trên thiết bị',
+            note(
+              pushMessage,
+              !pushConfig.enabled ||
+                !pushSupported ||
+                permission === 'denied'
+            ) +
+              (iosNeedsInstall
+                ? note('Cài ứng dụng ra Màn hình chính để bật push trên iPhone/iPad.')
+                : '') +
+              btn(
+                subscription
+                  ? 'Tắt thông báo trên thiết bị này'
+                  : 'Bật thông báo trên thiết bị này',
+                'id="togglePush" type="button"' +
+                  (disablePushButton ? ' disabled' : ''),
+                !subscription && !disablePushButton
+              )
+          ) +
+          '</div>',
         v
       )
     )
@@ -3099,6 +3079,39 @@ const pages = {
       await api('/settings', 'PUT', settings)
       document.body.classList.toggle('dark', settings.dark)
       toast('Đã lưu cài đặt')
+    })
+    action('togglePush', async () => {
+      try {
+        if (subscription) {
+          await api('/notifications/push-subscriptions', 'DELETE', {
+            endpoint: subscription.endpoint
+          })
+          await subscription.unsubscribe()
+          toast('Đã tắt thông báo trên thiết bị này')
+        } else {
+          if (!pushConfig.publicKey)
+            throw Error('Máy chủ chưa cấu hình khóa push')
+          const permissionResult = await window.Notification.requestPermission()
+          if (permissionResult !== 'granted')
+            throw Error('Bạn chưa cấp quyền gửi thông báo')
+          await navigator.serviceWorker.register('/sw.js')
+          const ready = await navigator.serviceWorker.ready,
+            existing = await ready.pushManager.getSubscription(),
+            active =
+              existing ||
+              (await ready.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: base64UrlToBytes(pushConfig.publicKey)
+              }))
+          await api('/notifications/push-subscriptions', 'POST', {
+            subscription: active.toJSON()
+          })
+          toast('Đã bật thông báo trên thiết bị này')
+        }
+        render()
+      } catch (error) {
+        toast(error.message, true)
+      }
     })
   },
   support: async v =>
