@@ -858,6 +858,22 @@ function ratePackageModal (state, code = null) {
         'required min="0" max="1000000" step="1"'
       ) +
       '</div>' +
+      '<div class="grid two">' +
+      field(
+        'Ngày bắt đầu chương trình',
+        'validFrom',
+        'date',
+        p?.validFrom ?? '',
+        'required'
+      ) +
+      field(
+        'Ngày kết thúc chương trình',
+        'validTo',
+        'date',
+        p?.validTo ?? '',
+        'required'
+      ) +
+      '</div>' +
       (!p ? '<h3>Kỳ hạn đầu tiên</h3>' + termFields() : '') +
       cfgPermission() +
       submit('Lưu vào database') +
@@ -874,6 +890,8 @@ function ratePackageModal (state, code = null) {
       label: b.label,
       rate: Number(b.rate),
       fee: Number(b.fee),
+      validFrom: b.validFrom,
+      validTo: b.validTo,
       entries: p ? value[code].entries : [parseTerm(b)]
     }
     selectedRate = k
@@ -913,6 +931,7 @@ async function adminRates (v) {
       'Tên chương trình',
       'Lãi tháng',
       'Phí tháng',
+      'Thời gian áp dụng',
       'Kỳ hạn',
       'Thao tác'
     ],
@@ -929,6 +948,7 @@ async function adminRates (v) {
         esc(q.label),
         esc(q.rate) + '%',
         money(q.fee),
+        date(q.validFrom) + ' – ' + date(q.validTo),
         num(q.entries.length),
         editButtons('pkg', i)
       ]
