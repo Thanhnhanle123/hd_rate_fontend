@@ -441,6 +441,7 @@ function showModal (title, body) {
     title +
     '</h2><button class="btn sm" id="closeModal">×</button></div>' +
     body
+  dlg.classList.toggle('customer-dialog', body.includes('id="customerForm"'))
   dlg.dataset.dirty = '0'
   dlg.oninput = dlg.onchange = e => {
     if (e.target.closest?.('form')) dlg.dataset.dirty = '1'
