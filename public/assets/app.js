@@ -798,7 +798,13 @@ function customerRows (rows, edit = false) {
     pill(c.status),
     date(c.contact_date),
     ...(edit ? [
-      (c.bonus_group ? esc(c.bonus_group) : '—') + (c.tenor ? ' · '+num(c.tenor)+' tháng' : '<span class="caption">Chưa nhập kỳ hạn</span>'),
+      (c.bonus_group ? esc(c.bonus_group) : '—') +
+        (c.tenor
+          ? ' · '+num(c.tenor)+' tháng' +
+            '<span class="caption"><br>Đã đóng '+num(c.paid_periods||0)+' · Còn '+num(Math.max(0,Number(c.tenor)-Number(c.paid_periods||0)))+' kỳ' +
+            (c.payment_day ? '<br>Ngày thanh toán: '+num(c.payment_day)+' hàng tháng' : '') +
+            '</span>'
+          : '<span class="caption"><br>Chưa nhập kỳ hạn</span>'),
           '<button class="btn sm" data-customer="' +
             esc(c.id) +
             '">Sửa</button> <button class="btn sm danger" data-delete="' +
@@ -2871,6 +2877,7 @@ const pages = {
               esc(x.body) +
               '</p></div><div class="row">' +
               pill(x.read ? 'Đã đọc' : 'Mới') +
+              '<button class="btn sm" data-notification-detail="' + esc(x.id) + '">Xem chi tiết</button>' +
               (!x.read ? '<button class="btn sm" data-system-read="' + esc(x.id) + '">Đánh dấu đọc</button>' : '') +
               '<button class="btn sm" data-system-delete="' + esc(x.id) + '">Xóa</button>' +
               '</div>' +
@@ -2883,6 +2890,7 @@ const pages = {
               esc(x.note || x.status) +
               '</p></div><div class="row">' +
               pill(x.read ? 'Đã đọc' : 'Mới') +
+              '<button class="btn sm" data-followup-detail="' + esc(x.id) + '">Xem chi tiết</button>' +
               (!x.read ? '<button class="btn sm" data-followup-read="' + esc(x.id) + '" data-followup-date="' + esc(x.followup_date) + '">Đánh dấu đọc</button>' : '') +
               '</div>' +
               '</div>'
@@ -2963,6 +2971,21 @@ const pages = {
         render()
       }
     })
+    document.querySelectorAll('[data-notification-detail]').forEach(button => {
+      button.onclick = async () => {
+        try {
+          const detail = await api('/notifications/' + button.dataset.notificationDetail + '/detail')
+          showModal(detail.title, '<div class="form">' + note(detail.body) + '<p class="caption">Ngày tạo: ' + esc(date(detail.created_at)) + '</p>' + btn('Đánh dấu đã đọc', 'id="detailMarkRead"' + (detail.read_at ? ' disabled' : '')) + '</div>')
+          if (!detail.read_at) action('detailMarkRead', async () => {
+            await api('/notifications/' + detail.id + '/read', 'PATCH')
+            closeModal()
+            render()
+          })
+        } catch (error) {
+          toast(error.message, true)
+        }
+      }
+    })
     document.querySelectorAll('[data-followup-read]').forEach(button => {
       button.onclick = async () => {
         await api('/notifications/read', 'POST', {
@@ -2970,6 +2993,15 @@ const pages = {
           followupDate: button.dataset.followupDate
         })
         render()
+      }
+    })
+    document.querySelectorAll('[data-followup-detail]').forEach(button => {
+      button.onclick = async () => {
+        try {
+          customerModal(await api('/customers/' + button.dataset.followupDetail))
+        } catch (error) {
+          toast(error.message, true)
+        }
       }
     })
   },
@@ -3573,6 +3605,8 @@ function customerModal (c = {}) {
       field('Ngày giải ngân', 'disbursed_date', 'date', c.disbursed_date || '') +
       field('Mã hợp đồng', 'contract_code', 'text', c.contract_code, 'maxlength="80"') +
       field('Lịch chăm sóc', 'followup_date', 'date', c.followup_date || '') +
+      field('Ngày thanh toán hàng tháng', 'payment_day', 'number', c.payment_day || '', 'min="1" max="31" step="1"') +
+      field('Số kỳ đã thanh toán', 'paid_periods', 'number', c.paid_periods || 0, 'min="0" max="120" step="1"') +
       '</div><section class="card"><h3>Thông tin hợp đồng dùng tính thưởng SI</h3><p class="caption">Nhập tại đây một lần. Mục Tính thưởng SI sẽ tự lấy dữ liệu khi hợp đồng đã giải ngân.</p><div class="grid two" style="margin-top:12px">' +
       select('Nhóm thưởng', 'bonus_group', [['','Chọn nhóm'],...groupOptions.map(x=>[x,x])], c.bonus_group || '', 'id="customerBonusGroup"') +
       field('Kỳ hạn hợp đồng (tháng)', 'tenor', 'number', c.tenor || '', 'min="1" max="120" step="1"') +
@@ -3591,6 +3625,7 @@ function customerModal (c = {}) {
     f.elements.disbursed_date.required = disbursed
     f.elements.bonus_group.required = disbursed && ['MC','DL'].includes(f.elements.product.value)
     f.elements.tenor.required = disbursed && ['MC','DL'].includes(f.elements.product.value)
+    f.elements.payment_day.required = disbursed
   }
   const syncProduct = () => {
     const p = f.elements.product.value, current = f.elements.bonus_group.value
@@ -3604,8 +3639,13 @@ function customerModal (c = {}) {
   f.elements.product.onchange = syncProduct
   syncProduct()
   bindForm('customerForm', async b => {
+    const tenor = b.tenor ? Number(b.tenor) : null
+    const paid = b.paid_periods ? Number(b.paid_periods) : 0
+    if (tenor !== null && paid > tenor) throw Error('Số kỳ đã thanh toán không được vượt quá kỳ hạn hợp đồng.')
     await api('/customers' + (c.id ? '/' + c.id : ''), c.id ? 'PATCH' : 'POST', {
-      ...b, loan: Number(b.loan), tenor: b.tenor ? Number(b.tenor) : null,
+      ...b, loan: Number(b.loan), tenor,
+      payment_day: b.payment_day ? Number(b.payment_day) : null,
+      paid_periods: paid,
       insured: f.elements.insured.checked, holiday: f.elements.holiday.checked
     })
     closeModal()
