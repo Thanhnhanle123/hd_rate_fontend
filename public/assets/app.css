@@ -28,6 +28,9 @@ dialog.customer-dialog #customerForm .grid>*{min-width:0}
 dialog.customer-dialog #customerForm input,
 dialog.customer-dialog #customerForm select,
 dialog.customer-dialog #customerForm textarea{max-width:100%}
+dialog.customer-dialog #customerForm input[type=date]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;text-align:left}
+dialog.customer-dialog #customerForm input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:left}
+dialog.customer-dialog #customerForm input[type=date]::-webkit-calendar-picker-indicator{flex:0 0 auto;margin-left:4px}
 @keyframes loading-sweep{from{background-position:100% 0}to{background-position:-100% 0}}
 @keyframes page-enter{from{opacity:.72;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @keyframes dialog-enter{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
