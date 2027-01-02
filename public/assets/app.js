@@ -4048,6 +4048,11 @@ function planModal (p = {}) {
 }
 function userModal (u, plans) {
   const p = plans.filter(p => p.active).map(p => [p.id, p.name])
+  const inherit = u ? u.permissions == null : true
+  const selected = u?.permissions ?? u?.features ?? []
+  const permissionChecks = Object.entries(feats).map(([key, label]) =>
+    check(label, 'permission_' + key, selected.includes(key))
+  ).join('')
   showModal(
     u ? 'Chỉnh sửa tài khoản' : 'Tạo tài khoản',
     '<form class="form" id="userForm">' +
@@ -4083,16 +4088,36 @@ function userModal (u, plans) {
             'required min="0" max="365"'
           ) +
           note('Người dùng phải đổi mật khẩu khi đăng nhập lần đầu.')) +
+      card(
+        'Phân quyền chức năng',
+        check('Kế thừa quyền theo gói thuê', 'inheritPermissions', inherit) +
+          '<div id="permissionOptions" class="grid two">' +
+          permissionChecks +
+          '</div>' +
+          note('Nếu tắt kế thừa, chỉ các chức năng được chọn mới truy cập được.')
+      ) +
       submit() +
       '</form>'
   )
+  const inheritInput = $('#userForm [name="inheritPermissions"]')
+  const permissionOptions = $('#permissionOptions')
+  const syncPermissions = () => {
+    permissionOptions.querySelectorAll('input').forEach(input => {
+      input.disabled = inheritInput.checked
+    })
+  }
+  inheritInput.addEventListener('change', syncPermissions)
+  syncPermissions()
   bindForm('userForm', async (b, f) => {
+    const permissions = f.elements.inheritPermissions.checked
+      ? null
+      : Object.keys(feats).filter(key => f.elements['permission_' + key]?.checked)
     await api(
       '/admin/users' + (u ? '/' + u.id : ''),
       u ? 'PATCH' : 'POST',
       u
-        ? { name: b.name, active: f.elements.active.checked }
-        : { ...b, trialDays: Number(b.trialDays) }
+        ? { name: b.name, active: f.elements.active.checked, permissions }
+        : { ...b, trialDays: Number(b.trialDays), permissions }
     )
     closeModal()
     toast('Đã lưu tài khoản')
