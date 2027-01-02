@@ -2040,7 +2040,7 @@ const pages = {
         '<div id="loanPreview" class="note" aria-live="polite">Khoản vay lại: —</div>' +
         (canFinance ? select('Chương trình lãi suất', 'packageId', options, initial.packageId || options[0]?.[0] || '') +
           field('Ngày sinh khách hàng (không bắt buộc)', 'dob', 'date', initial.dob || '') +
-          check('Bảo hiểm khoản vay (theo cấu hình gói)', 'insured', initial.insured ?? !!initialPackage?.insured, 'disabled') : '') +
+          check('Bảo hiểm khoản vay', 'insured', initial.insured ?? !!initialPackage?.insured) : '') +
         (canDocs ? select('Dòng xe', 'vehicleType', [['normal','Thông thường'],['low_risk','Rủi ro thấp']], initial.vehicleType || 'normal') : '') +
         '<button class="btn primary full" type="submit" '+(!readyFinance&&!canDocs?'disabled':'')+'>'+
         (readyFinance && canDocs ? 'Tính góp & kiểm tra chứng từ' : readyFinance ? 'Tính khoản góp' : 'Kiểm tra chứng từ') + '</button></form>' +
@@ -2157,8 +2157,11 @@ const pages = {
     const syncPackageInsurance = () => {
       if (!insuredControl) return
       const selected = packages.find(p => p.id === f.elements.packageId.value)
-      insuredControl.checked = !!selected?.insured
-      insuredControl.disabled = true
+      const required = !!selected?.insured
+      const supported = !!selected?.insuranceAllowed
+      insuredControl.disabled = required || !supported
+      insuredControl.checked = required
+      if (!required && !supported) insuredControl.checked = false
     }
     $('#percent').onchange = () => {
       if ($('#percent').value !== '') {
