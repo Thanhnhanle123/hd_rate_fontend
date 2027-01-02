@@ -68,7 +68,8 @@ let user = null,
   weightGeneratorOpen = false,
   lastCustomerResult = null,
   bonusScheme = 'MC',
-  bonusPeriod = today.slice(0, 7)
+  bonusPeriod = today.slice(0, 7),
+  notificationFilter = 'all'
 const groups = [
   [
     'Tổng quan',
@@ -2850,12 +2851,16 @@ const pages = {
   },
   notifications: async v => {
     const notifications = await api('/notifications'),
-      items = notifications.filter(
-        item => settings.reminders || item.type !== 'followup'
-      )
+      items = notifications
     updateNotificationBadge(items)
-    const unread = items.some(item => !item.read),
-      itemsHtml = items
+    const filtered = items.filter(item =>
+      notificationFilter === 'all' ||
+      (notificationFilter === 'unread' && !item.read) ||
+      (notificationFilter === 'followup' && item.type === 'followup') ||
+      (notificationFilter === 'system' && item.type === 'system')
+    ),
+      unread = items.some(item => !item.read),
+      itemsHtml = filtered
         .map(x =>
           x.type === 'system'
             ? '<div class="listitem"><div class="tool-icon">◉</div><div><b>' +
@@ -2864,8 +2869,11 @@ const pages = {
               date(x.created_at) +
               ' · ' +
               esc(x.body) +
-              '</p></div>' +
+              '</p></div><div class="row">' +
               pill(x.read ? 'Đã đọc' : 'Mới') +
+              (!x.read ? '<button class="btn sm" data-system-read="' + esc(x.id) + '">Đánh dấu đọc</button>' : '') +
+              '<button class="btn sm" data-system-delete="' + esc(x.id) + '">Xóa</button>' +
+              '</div>' +
               '</div>'
             : '<div class="listitem"><div class="tool-icon">◉</div><div><b>' +
               esc(x.name) +
@@ -2873,8 +2881,10 @@ const pages = {
               date(x.followup_date) +
               ' · ' +
               esc(x.note || x.status) +
-              '</p></div>' +
+              '</p></div><div class="row">' +
               pill(x.read ? 'Đã đọc' : 'Mới') +
+              (!x.read ? '<button class="btn sm" data-followup-read="' + esc(x.id) + '" data-followup-date="' + esc(x.followup_date) + '">Đánh dấu đọc</button>' : '') +
+              '</div>' +
               '</div>'
         )
         .join('')
@@ -2882,14 +2892,29 @@ const pages = {
       !content(
         heading(
           'Thông báo',
-          'Lịch chăm sóc và các cập nhật quan trọng trong tài khoản.',
+          'Quản lý lịch chăm sóc, thông báo tài khoản và thiết bị nhận push.',
           btn('Đánh dấu đã đọc', 'id="markRead"' + (unread ? '' : ' disabled'))
         ) +
           card(
+            'Cấu hình thông báo',
+            '<form class="form" id="notificationConfigForm">' +
+              '<div class="check-list">' +
+              check('Nhắc lịch chăm sóc khách hàng', 'reminders', !!settings.reminders) +
+              check('Hiển thị thông báo cập nhật tài khoản', 'accountEvents', settings.account_events !== false) +
+              '</div>' +
+              field('Nhắc trước lịch hẹn (ngày)', 'reminderDays', 'number', settings.reminder_days ?? 1, 'required min="0" max="30"') +
+              submit('Lưu cấu hình thông báo') +
+              '</form>'
+          ) +
+          card(
             'Hộp thư thông báo',
-            (!settings.reminders
-              ? note('Nhắc lịch chăm sóc đang tắt. Bật lại trong Cài đặt để nhận nhắc hẹn.')
-              : '') +
+              '<div class="toolbar">' +
+              btn('Tất cả', 'id="notificationAll"' + (notificationFilter === 'all' ? ' disabled' : '')) +
+              btn('Chưa đọc', 'id="notificationUnread"' + (notificationFilter === 'unread' ? ' disabled' : '')) +
+              btn('Lịch chăm sóc', 'id="notificationFollowup"' + (notificationFilter === 'followup' ? ' disabled' : '')) +
+              btn('Hệ thống', 'id="notificationSystem"' + (notificationFilter === 'system' ? ' disabled' : '')) +
+              '</div>' +
+              (!settings.reminders ? note('Nhắc lịch chăm sóc đang tắt.') : '') +
               (itemsHtml ||
                 empty(
                   'Chưa có thông báo',
@@ -2904,6 +2929,48 @@ const pages = {
       await api('/notifications/read', 'POST')
       toast('Đã đánh dấu đã đọc')
       render()
+    })
+    bindForm('notificationConfigForm', async (b, f) => {
+      settings = {
+        ...settings,
+        reminders: f.elements.reminders.checked,
+        reminder_days: Number(b.reminderDays),
+        account_events: f.elements.accountEvents.checked
+      }
+      await api('/settings', 'PUT', {
+        dark: !!settings.dark,
+        reminders: settings.reminders,
+        reminder_days: settings.reminder_days,
+        account_events: settings.account_events
+      })
+      toast('Đã lưu cấu hình thông báo')
+      render()
+    })
+    action('notificationAll', () => { notificationFilter = 'all'; render() })
+    action('notificationUnread', () => { notificationFilter = 'unread'; render() })
+    action('notificationFollowup', () => { notificationFilter = 'followup'; render() })
+    action('notificationSystem', () => { notificationFilter = 'system'; render() })
+    document.querySelectorAll('[data-system-read]').forEach(button => {
+      button.onclick = async () => {
+        await api('/notifications/' + button.dataset.systemRead + '/read', 'PATCH')
+        render()
+      }
+    })
+    document.querySelectorAll('[data-system-delete]').forEach(button => {
+      button.onclick = async () => {
+        if (!confirm('Xóa thông báo này?')) return
+        await api('/notifications/' + button.dataset.systemDelete, 'DELETE')
+        render()
+      }
+    })
+    document.querySelectorAll('[data-followup-read]').forEach(button => {
+      button.onclick = async () => {
+        await api('/notifications/read', 'POST', {
+          customerId: button.dataset.followupRead,
+          followupDate: button.dataset.followupDate
+        })
+        render()
+      }
     })
   },
   subscription: async v => {
@@ -3125,9 +3192,16 @@ const pages = {
     bindForm('settingsForm', async (b, f) => {
       settings = {
         dark: f.elements.dark.checked,
-        reminders: f.elements.reminders.checked
+        reminders: f.elements.reminders.checked,
+        reminder_days: settings.reminder_days ?? 1,
+        account_events: settings.account_events !== false
       }
-      await api('/settings', 'PUT', settings)
+      await api('/settings', 'PUT', {
+        dark: settings.dark,
+        reminders: settings.reminders,
+        reminder_days: settings.reminder_days,
+        account_events: settings.account_events
+      })
       document.body.classList.toggle('dark', settings.dark)
       toast('Đã lưu cài đặt')
     })
