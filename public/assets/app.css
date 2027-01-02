@@ -28,8 +28,8 @@ dialog.customer-dialog #customerForm .grid>*{min-width:0}
 dialog.customer-dialog #customerForm input,
 dialog.customer-dialog #customerForm select,
 dialog.customer-dialog #customerForm textarea{max-width:100%}
-dialog.customer-dialog #customerForm input[type=date]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;text-align:left}
-dialog.customer-dialog #customerForm input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:left}
+dialog.customer-dialog #customerForm input[type=date]{display:block;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;text-align:left;overflow:hidden}
+dialog.customer-dialog #customerForm input[type=date]::-webkit-date-and-time-value{width:100%;min-width:0;text-align:left}
 dialog.customer-dialog #customerForm input[type=date]::-webkit-calendar-picker-indicator{flex:0 0 auto;margin-left:4px}
 @keyframes loading-sweep{from{background-position:100% 0}to{background-position:-100% 0}}
 @keyframes page-enter{from{opacity:.72;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
@@ -37,7 +37,7 @@ dialog.customer-dialog #customerForm input[type=date]::-webkit-calendar-picker-i
 @keyframes backdrop-enter{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.content,.toast,.sidebar{transition:none!important}.content.page-enter,.content.is-loading:before,dialog.confirm-dialog,dialog.confirm-dialog::backdrop{animation:none!important}}
 @media(max-width:760px){dialog #toast .toast{left:12px;right:12px;top:max(10px,env(safe-area-inset-top));width:auto;max-width:none;justify-content:space-between}}
-@media(max-width:760px){dialog.customer-dialog{width:calc(100% - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:18px}dialog.customer-dialog>.heading{position:relative;top:auto;margin:0 0 14px;padding:0 0 12px}}
+@media(max-width:760px){dialog.customer-dialog{width:calc(100% - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:18px}dialog.customer-dialog>.heading{position:relative;top:auto;margin:0 0 14px;padding:0 0 12px}dialog.customer-dialog #customerForm,dialog.customer-dialog #customerForm>.grid,dialog.customer-dialog #customerForm .grid{grid-template-columns:minmax(0,1fr)}dialog.customer-dialog #customerForm label{min-width:0}}
 .notification-link{position:relative}
 .notification-badge{position:absolute;top:0;right:0;display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border:2px solid var(--surface);border-radius:12px;background:#d92d20;color:white;font-size:9px;font-weight:750;line-height:1}
 .notification-badge[hidden]{display:none}
