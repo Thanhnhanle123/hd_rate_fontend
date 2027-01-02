@@ -23,11 +23,3 @@ export const date = v =>
     : '—';
 
 export const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-
-export function moveItem(arr, i, delta) {
-  const j = i + delta;
-  if (j < 0 || j >= arr.length) return arr;
-  const copy = [...arr];
-  [copy[i], copy[j]] = [copy[j], copy[i]];
-  return copy;
-}

@@ -20,6 +20,17 @@ Trình duyệt → /api/... cùng domain frontend → Cloudflare Pages Function 
 
 Đăng nhập, quản lý phiên, tính trả góp, CRM, quản trị và bảng giá public đều sử dụng luồng này. Cookie được chuyển tiếp; trình duyệt không cần gọi khác origin. Chỉ host tĩnh thư mục public/ sẽ không chạy được proxy.
 
+## Cấu trúc frontend
+
+- `public/assets/app.js`: entrypoint, điều phối trạng thái và các màn hình còn lại.
+- `public/assets/core/api.js`: API client dùng chung cho workspace và bảng giá.
+- `public/assets/config/constants.js`: navigation và các giá trị nghiệp vụ dùng chung trong giao diện.
+- `public/assets/features/`: logic theo miền; phần form/xuất CSV khách hàng đã tách khỏi entrypoint.
+- `public/assets/pages/`: tài nguyên riêng của trang bảng giá.
+- `public/assets/utils/`: formatter và xử lý input dùng chung.
+
+Các module cũ không được import và đã lỗi thời đã được gỡ khỏi `public/assets`. Khi mở rộng, ưu tiên dùng API client, constants và utilities hiện có; tiếp tục chuyển từng màn hình khỏi `app.js` theo miền để không thay đổi hành vi hàng loạt.
+
 ## Chạy local
 
 Cần Node.js và Wrangler. Tạo file .dev.vars tại thư mục gốc (không commit), với PROXY_SECRET là giá trị thật đã cấu hình trên backend.

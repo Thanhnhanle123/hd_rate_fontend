@@ -1,4 +1,5 @@
 'use strict';
+import { publicApi } from '../core/api.js';
 const featureLabels={
   finance:'Tính trả góp',
   documents:'Kiểm tra chứng từ',
@@ -89,9 +90,7 @@ async function loadPlans(){
   message.textContent='Đang tải bảng giá…';
   const dot=status.querySelector('.loading-dot');dot.hidden=false;
   try{
-    const response=await fetch('/api/public/plans',{method:'GET',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}});
-    if(!response.ok)throw Error('Không tải được bảng giá.');
-    const data=await response.json();
+    const data=await publicApi.getPlans();
     if(!Array.isArray(data.plans))throw Error('Dữ liệu bảng giá không hợp lệ.');
     const plans=data.plans.map(normalize);
     renderPlans(plans);renderComparison(plans);displayContact(data.contactUrl);

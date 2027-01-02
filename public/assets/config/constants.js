@@ -16,6 +16,14 @@ export const status = [
   'Đang thu hồi'
 ];
 
+export const products = Object.freeze(['MC', 'DL', 'Khác']);
+
+export const bonusGroups = Object.freeze({
+  MC: Object.freeze(['A', 'B', 'C', 'D', 'E']),
+  DL: Object.freeze(['A', 'B', 'C', 'D']),
+  Khác: Object.freeze([])
+});
+
 export const feats = {
   finance: 'Tính trả góp',
   documents: 'Chứng từ',

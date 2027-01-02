@@ -1,6 +1,6 @@
 /**
  * Common API Client for HD Rate Pro
- * Tách từ fontend/public/assets/app.js và pricing.js để dễ quản lý & tái sử dụng.
+ * Dùng chung request logic cho workspace và trang bảng giá.
  */
 
 const BASE_URL = '/api';
@@ -52,7 +52,7 @@ export async function api(path, method = 'GET', body, options = {}) {
   try {
     data = await res.json();
   } catch {
-    throw new Error('API không trả dữ liệu JSON');
+    throw new Error('Hệ thống đang được kích hoạt');
   }
 
   if (!res.ok) {

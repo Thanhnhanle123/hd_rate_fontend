@@ -1,14 +1,35 @@
-const $ = s => document.querySelector(s),
-  root = $('#app'),
-  dlg = $('#modal')
-const esc = v =>
-  String(v ?? '').replace(
-    /[&<>"']/g,
-    c =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[
-        c
-      ])
-  )
+import { api, setUnauthorizedHandler } from './core/api.js'
+import { createCustomerFeature } from './features/customers.js'
+import {
+  adminGroups,
+  allNav as navigationForUser,
+  bonusGroups,
+  feats,
+  groups,
+  isFeatureAllowed,
+  products,
+  status
+} from './config/constants.js'
+import {
+  $,
+  date,
+  dlg,
+  esc,
+  money,
+  num,
+  root,
+  today
+} from './utils/format.js'
+import {
+  formatMoneyInput,
+  initMoneyInputListeners,
+  moneyDigits,
+  moneyInputError,
+  moneyNumber,
+  setMoneyValue,
+  updateMoneyControl
+} from './utils/money-input.js'
+initMoneyInputListeners()
 function syncToastLayer () {
   const toastRoot = $('#toast'),
     dialogs = Array.from(document.querySelectorAll('dialog[open]')),
@@ -17,39 +38,6 @@ function syncToastLayer () {
   if (toastRoot.parentElement !== destination) destination.append(toastRoot)
 }
 dlg.addEventListener('close', syncToastLayer)
-const num = n => new Intl.NumberFormat('vi-VN').format(Number(n) || 0),
-  money = n => num(n) + ' đ',
-  date = v =>
-    v
-      ? new Date(
-          v.length === 10 ? v + 'T00:00:00+07:00' : v
-        ).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
-      : '—',
-  today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)
-const status = [
-  'Tiềm năng',
-  'Đang tư vấn',
-  'Chờ hồ sơ',
-  'Chờ thẩm định',
-  'Bổ sung hồ sơ',
-  'Đã duyệt',
-  'Chờ ký HĐ',
-  'Đã ký HĐ',
-  'Đã giải ngân',
-  'Không duyệt',
-  'Đang thu hồi'
-]
-const feats = {
-  finance: 'Tính trả góp',
-  documents: 'Chứng từ',
-  crm: 'Khách hàng',
-  quotations: 'Báo giá',
-  targets: 'Chỉ tiêu',
-  schedule: 'Lịch làm việc',
-  address: 'Địa chỉ',
-  links: 'Liên kết',
-  bonus: 'Tính thưởng SI'
-}
 let user = null,
   settings = {},
   route = 'dashboard',
@@ -70,84 +58,12 @@ let user = null,
   bonusScheme = 'MC',
   bonusPeriod = today.slice(0, 7),
   notificationFilter = 'all'
-const groups = [
-  [
-    'Tổng quan',
-    [
-      ['dashboard', '▦', 'Dashboard'],
-      ['customers', '♙', 'Khách hàng', 'crm'],
-      ['targets', '◎', 'Chỉ tiêu', 'targets'],
-      ['quotes', '▤', 'Báo giá', 'quotations']
-    ]
-  ],
-  [
-    'Công cụ tài chính',
-    [
-      ['calculator', '▥', 'Trả góp & chứng từ', 'financeOrDocuments'],
-      ['bonus', '₫', 'Tính thưởng SI', 'bonus'],
-      ['address', '↔', 'Chuyển đổi địa chỉ', 'address'],
-      ['schedule', '▦', 'Lịch làm việc', 'schedule'],
-      ['payment', '₫', 'Hỗ trợ thanh toán'],
-      ['links', '↗', 'Liên kết hỗ trợ', 'links']
-    ]
-  ],
-  [
-    'Tài khoản',
-    [
-      ['notifications', '◉', 'Thông báo', 'crm'],
-      ['subscription', '▧', 'Gói thuê bao'],
-      ['profile', '♙', 'Hồ sơ cá nhân'],
-      ['settings', '⚙', 'Cài đặt'],
-      ['support', '?', 'Trợ giúp']
-    ]
-  ]
-]
-const adminGroups = [
-  [
-    'Quản trị hệ thống',
-    [
-      ['admin', '▦', 'Tổng quan quản trị'],
-      ['admin-users', '♙', 'Tài khoản'],
-      ['admin-plans', '▧', 'Gói thuê'],
-      ['admin-payments', '₫', 'Thanh toán'],
-      ['admin-audit', '▤', 'Nhật ký'],
-      ['admin-config', '⚙', 'Cấu hình dữ liệu'],
-      ['admin-rates', '%', 'Gói lãi suất'],
-      ['admin-doc-rules', '▣', 'Quy tắc chứng từ'],
-      ['admin-bonus', '₫', 'Cấu hình thưởng SI'],
-      ['admin-links', '↗', 'Quản lý liên kết']
-    ]
-  ]
-]
-const allNav = () =>
-  [...(user?.role === 'admin' ? adminGroups : []), ...groups].flatMap(x => x[1])
-const allowed = f =>
-  f === 'financeOrDocuments' ? (allowed('finance') || allowed('documents')) :
-  (!f || user?.role === 'admin' || (user?.subscribed && (user.features.includes(f) || (user.features.includes('bonus') && ['crm','targets'].includes(f)))))
-async function api (path, method = 'GET', body) {
-  const r = await fetch('/api' + path, {
-    method,
-    credentials: 'same-origin',
-    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
-    ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) })
-  })
-  let out
-  try {
-    out = await r.json()
-  } catch {
-    throw Error('API không trả dữ liệu JSON')
-  }
-  if (!r.ok) {
-    const err = Error(out.error || 'Yêu cầu thất bại')
-    err.status = r.status
-    if (r.status === 401 && path !== '/auth/login') {
-      user = null
-      login()
-    }
-    throw err
-  }
-  return out
-}
+const allNav = () => navigationForUser(user)
+const allowed = f => isFeatureAllowed(user, f)
+setUnauthorizedHandler(() => {
+  user = null
+  login()
+})
 function toast (msg, error = false) {
   const t = $('#toast')
   const message = document.createElement('div'),
@@ -194,20 +110,6 @@ const link = (label, href, primary = false) =>
   '">' +
   label +
   '</a>'
-// Định dạng VNĐ nguyên: hiển thị dấu chấm, gửi API chuỗi chữ số thuần.
-function moneyDigits (value) {
-  const cleaned = String(value ?? '').trim().replace(/\s*(?:VNĐ|VND|đ|₫)$/i, '')
-  if (!/^[0-9.\s]*$/.test(cleaned)) return null
-  return cleaned.replace(/[.\s]/g, '').replace(/^0+(?=\d)/, '')
-}
-function formatMoneyInput (value) {
-  const digits = moneyDigits(value)
-  return digits === null ? String(value ?? '') : digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-}
-function moneyNumber (value) {
-  const digits = moneyDigits(value)
-  return digits === null || !Number.isSafeInteger(Number(digits)) ? NaN : Number(digits)
-}
 const field = (label, name, type = 'text', value = '', more = '') => {
   const monetary = type === 'money'
   const attrs = monetary
@@ -228,64 +130,6 @@ const field = (label, name, type = 'text', value = '', more = '') => {
     '></label>'
   )
 }
-function moneyInputError (input, digits) {
-  if (digits === null) return 'Chỉ nhập số tiền nguyên VNĐ và dấu chấm phân cách.'
-  if (digits === '') return input.required ? 'Vui lòng nhập số tiền.' : ''
-  const n = Number(digits)
-  if (!Number.isSafeInteger(n) || n < 0) return 'Số tiền không hợp lệ.'
-  const min = input.dataset.moneyMin
-  const max = input.dataset.moneyMax
-  if (min !== undefined && n < Number(min))
-    return 'Số tiền tối thiểu: ' + formatMoneyInput(min) + ' đ.'
-  if (max !== undefined && n > Number(max))
-    return 'Số tiền tối đa: ' + formatMoneyInput(max) + ' đ.'
-  return ''
-}
-function updateMoneyControl (input) {
-  const old = input.value
-  const digits = moneyDigits(old)
-  const error = moneyInputError(input, digits)
-  input.setCustomValidity(error)
-  if (digits === null) return
-  const formatted = formatMoneyInput(old)
-  if (formatted === old) return
-  const before = old.slice(0, input.selectionStart ?? old.length).replace(/[^0-9]/g, '').length
-  input.value = formatted
-  // Giữ con trỏ gần chữ số vừa chỉnh, tránh nhảy về cuối khi sửa giữa chuỗi.
-  let pos = 0, seen = 0
-  while (pos < formatted.length && seen < before) {
-    if (/\d/.test(formatted[pos])) seen++
-    pos++
-  }
-  if (before >= digits.length) pos = formatted.length
-  try { input.setSelectionRange(pos, pos) } catch {}
-}
-function setMoneyValue (input, value) {
-  input.value = formatMoneyInput(value)
-  updateMoneyControl(input)
-}
-// Delegated listeners tiếp tục hoạt động với các form/modal render động.
-// Capture để phần tính tỷ lệ trả trước luôn nhận giá xe đã định dạng.
-document.addEventListener('input', e => {
-  if (e.target.matches?.('input[data-money]')) updateMoneyControl(e.target)
-}, true)
-document.addEventListener('beforeinput', e => {
-  const input = e.target
-  if (!input.matches?.('input[data-money]') || !e.cancelable || input.selectionStart !== input.selectionEnd) return
-  const p = input.selectionStart, text = input.value
-  // Khi Backspace/Delete gặp dấu phân cách, xóa chữ số cạnh dấu đó.
-  if (e.inputType === 'deleteContentBackward' && p > 1 && text[p - 1] === '.') {
-    e.preventDefault()
-    input.value = text.slice(0, p - 2) + text.slice(p)
-    input.setSelectionRange(p - 2, p - 2)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  } else if (e.inputType === 'deleteContentForward' && text[p] === '.' && p + 1 < text.length) {
-    e.preventDefault()
-    input.value = text.slice(0, p) + text.slice(p + 2)
-    input.setSelectionRange(p, p)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-}, true)
 const select = (label, name, options, value = '', more = '') =>
   '<label><span>' +
   label +
@@ -891,10 +735,6 @@ async function cfgDelete (key, state, change, msg) {
   const value = configClone(state.value)
   change(value)
   return cfgSave(key, state, value)
-}
-function moveItem (arr, i, delta) {
-  const j = i + delta
-  if (j >= 0 && j < arr.length) [arr[i], arr[j]] = [arr[j], arr[i]]
 }
 const editButtons = (base, i, canDelete = true) =>
   '<div class="row"><button class="btn sm" data-' +
@@ -1799,6 +1639,17 @@ function base64UrlToBytes (value) {
     raw = atob(base64)
   return Uint8Array.from(raw, char => char.charCodeAt(0))
 }
+const customerFeature = createCustomerFeature({
+  api,
+  bindForm,
+  closeModal,
+  constants: { bonusGroups, products, status, today },
+  getFilters: () => ({ customerSearch, customerStatus }),
+  render,
+  toast,
+  ui: { $, area, check, field, note, select, showModal, submit }
+})
+const { customerModal, exportCustomers } = customerFeature
 const pages = {
   dashboard: async v => {
     if (!allowed('crm')) {
@@ -3590,66 +3441,7 @@ const pages = {
     )
   }
 }
-function customerModal (c = {}) {
-  const product = c.product || 'MC'
-  const groupOptions = product === 'DL' ? ['A','B','C','D'] : product === 'MC' ? ['A','B','C','D','E'] : []
-  showModal(
-    c.id ? 'Chỉnh sửa khách hàng' : 'Thêm khách hàng',
-    '<form class="form" id="customerForm"><div class="grid two">' +
-      field('Họ tên', 'name', 'text', c.name, 'required maxlength="100"') +
-      field('Số điện thoại (tùy chọn)', 'phone', 'tel', c.phone, 'maxlength="30"') +
-      field('POS / Đơn vị', 'pos', 'text', c.pos, 'maxlength="100"') +
-      select('Sản phẩm', 'product', ['MC', 'DL', 'Khác'], product, 'id="customerProduct"') +
-      field('Khoản vay (VNĐ)', 'loan', 'money', c.loan ?? 0, 'required min="0" max="1000000000"') +
-      select('Trạng thái', 'status', status, c.status || 'Tiềm năng', 'id="customerStatus"') +
-      field('Ngày tiếp cận', 'contact_date', 'date', c.contact_date || today, 'required') +
-      field('Ngày giải ngân', 'disbursed_date', 'date', c.disbursed_date || '') +
-      field('Mã hợp đồng', 'contract_code', 'text', c.contract_code, 'maxlength="80"') +
-      field('Lịch chăm sóc', 'followup_date', 'date', c.followup_date || '') +
-      field('Ngày thanh toán hàng tháng', 'payment_day', 'number', c.payment_day || '', 'min="1" max="31" step="1"') +
-      '</div><section class="card"><h3>Thông tin hợp đồng dùng tính thưởng SI</h3><p class="caption">Nhập tại đây một lần. Mục Tính thưởng SI sẽ tự lấy dữ liệu khi hợp đồng đã giải ngân.</p><div class="grid two" style="margin-top:12px">' +
-      select('Nhóm thưởng', 'bonus_group', [['','Chọn nhóm'],...groupOptions.map(x=>[x,x])], c.bonus_group || '', 'id="customerBonusGroup"') +
-      field('Kỳ hạn hợp đồng (tháng)', 'tenor', 'number', c.tenor || '', 'min="1" max="120" step="1"') +
-      '</div><div class="row" style="margin-top:12px">' +
-      check('Có bảo hiểm khoản vay', 'insured', !!c.insured) +
-      '<span id="customerHolidayWrap">'+check('Hợp đồng dịp lễ (MC × 300%)', 'holiday', !!c.holiday)+'</span>'+
-      '</div></section>' +
-      area('Ghi chú', 'note', c.note) +
-      note('Không lưu CCCD, ảnh giấy tờ hoặc dữ liệu nhạy cảm. Số kỳ đã thanh toán được tự tính từ ngày giải ngân, ngày thanh toán hàng tháng và ngày hiện tại.') +
-      submit() +
-      '</form>'
-  )
-  const f = $('#customerForm')
-  const sync = () => {
-    const disbursed = f.elements.status.value === 'Đã giải ngân'
-    f.elements.disbursed_date.required = disbursed
-    f.elements.bonus_group.required = disbursed && ['MC','DL'].includes(f.elements.product.value)
-    f.elements.tenor.required = disbursed && ['MC','DL'].includes(f.elements.product.value)
-    f.elements.payment_day.required = disbursed
-  }
-  const syncProduct = () => {
-    const p = f.elements.product.value, current = f.elements.bonus_group.value
-    const groups = p === 'MC' ? ['A','B','C','D','E'] : p === 'DL' ? ['A','B','C','D'] : []
-    f.elements.bonus_group.innerHTML = '<option value="">Chọn nhóm</option>' + groups.map(g=>'<option value="'+g+'">'+g+'</option>').join('')
-    if (groups.includes(current)) f.elements.bonus_group.value = current
-    $('#customerHolidayWrap').style.display = p === 'MC' ? '' : 'none'
-    sync()
-  }
-  f.elements.status.onchange = sync
-  f.elements.product.onchange = syncProduct
-  syncProduct()
-  bindForm('customerForm', async b => {
-    const tenor = b.tenor ? Number(b.tenor) : null
-    await api('/customers' + (c.id ? '/' + c.id : ''), c.id ? 'PATCH' : 'POST', {
-      ...b, loan: Number(b.loan), tenor,
-      payment_day: b.payment_day ? Number(b.payment_day) : null,
-      insured: f.elements.insured.checked, holiday: f.elements.holiday.checked
-    })
-    closeModal()
-    toast('Đã lưu khách hàng')
-    render()
-  })
-}
+
 async function remove (path, msg) {
   const revoking = msg.startsWith('Thu hồi')
   if (
@@ -3666,66 +3458,6 @@ async function remove (path, msg) {
   } catch (e) {
     toast(e.message, true)
   }
-}
-async function exportCustomers () {
-  const all = []
-  let p = 1
-  while (true) {
-    const r = await api(
-      '/customers?page=' +
-        p +
-        '&size=100&search=' +
-        encodeURIComponent(customerSearch) +
-        '&status=' +
-        encodeURIComponent(customerStatus)
-    )
-    all.push(...r.items)
-    if (all.length >= r.total || !r.items.length) break
-    p++
-  }
-  const cell = v =>
-    '"' +
-    String(v ?? '')
-      .replace(/^[=+\-@\t\r]/, "'$&")
-      .replaceAll('"', '""') +
-    '"'
-  const data = [
-    [
-      'Họ tên',
-      'SĐT',
-      'POS',
-      'Sản phẩm',
-      'Khoản vay',
-      'Trạng thái',
-      'Ngày tiếp cận',
-      'Ngày giải ngân',
-      'Mã HĐ',
-      'Lịch chăm sóc'
-    ],
-    ...all.map(c => [
-      c.name,
-      c.phone,
-      c.pos,
-      c.product,
-      c.loan,
-      c.status,
-      c.contact_date,
-      c.disbursed_date,
-      c.contract_code,
-      c.followup_date
-    ])
-  ]
-    .map(r => r.map(cell).join(','))
-    .join('\n')
-  const url = URL.createObjectURL(
-      new Blob(['\ufeff' + data], { type: 'text/csv;charset=utf-8' })
-    ),
-    a = document.createElement('a')
-  a.href = url
-  a.download = 'HD-customers.csv'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-  toast('Đã xuất CSV')
 }
 function renderQuoteDocs (r, input) {
   const el = $('#docResult')
