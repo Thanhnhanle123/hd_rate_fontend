@@ -801,7 +801,7 @@ function customerRows (rows, edit = false) {
       (c.bonus_group ? esc(c.bonus_group) : '—') +
         (c.tenor
           ? ' · '+num(c.tenor)+' tháng' +
-            '<span class="caption"><br>Đã đóng '+num(c.paid_periods||0)+' · Còn '+num(Math.max(0,Number(c.tenor)-Number(c.paid_periods||0)))+' kỳ' +
+            '<span class="caption"><br>Đã đóng '+num(c.paid_periods||0)+' · Còn '+num(c.remaining_periods ?? Math.max(0,Number(c.tenor)-Number(c.paid_periods||0)))+' kỳ' +
             (c.payment_day ? '<br>Ngày thanh toán: '+num(c.payment_day)+' hàng tháng' : '') +
             '</span>'
           : '<span class="caption"><br>Chưa nhập kỳ hạn</span>'),
@@ -3606,7 +3606,6 @@ function customerModal (c = {}) {
       field('Mã hợp đồng', 'contract_code', 'text', c.contract_code, 'maxlength="80"') +
       field('Lịch chăm sóc', 'followup_date', 'date', c.followup_date || '') +
       field('Ngày thanh toán hàng tháng', 'payment_day', 'number', c.payment_day || '', 'min="1" max="31" step="1"') +
-      field('Số kỳ đã thanh toán', 'paid_periods', 'number', c.paid_periods || 0, 'min="0" max="120" step="1"') +
       '</div><section class="card"><h3>Thông tin hợp đồng dùng tính thưởng SI</h3><p class="caption">Nhập tại đây một lần. Mục Tính thưởng SI sẽ tự lấy dữ liệu khi hợp đồng đã giải ngân.</p><div class="grid two" style="margin-top:12px">' +
       select('Nhóm thưởng', 'bonus_group', [['','Chọn nhóm'],...groupOptions.map(x=>[x,x])], c.bonus_group || '', 'id="customerBonusGroup"') +
       field('Kỳ hạn hợp đồng (tháng)', 'tenor', 'number', c.tenor || '', 'min="1" max="120" step="1"') +
@@ -3615,7 +3614,7 @@ function customerModal (c = {}) {
       '<span id="customerHolidayWrap">'+check('Hợp đồng dịp lễ (MC × 300%)', 'holiday', !!c.holiday)+'</span>'+
       '</div></section>' +
       area('Ghi chú', 'note', c.note) +
-      note('Không lưu CCCD, ảnh giấy tờ hoặc dữ liệu nhạy cảm. Khi chuyển trạng thái Đã giải ngân, cần nhập nhóm thưởng và kỳ hạn để tính SI.') +
+      note('Không lưu CCCD, ảnh giấy tờ hoặc dữ liệu nhạy cảm. Số kỳ đã thanh toán được tự tính từ ngày giải ngân, ngày thanh toán hàng tháng và ngày hiện tại.') +
       submit() +
       '</form>'
   )
@@ -3640,12 +3639,9 @@ function customerModal (c = {}) {
   syncProduct()
   bindForm('customerForm', async b => {
     const tenor = b.tenor ? Number(b.tenor) : null
-    const paid = b.paid_periods ? Number(b.paid_periods) : 0
-    if (tenor !== null && paid > tenor) throw Error('Số kỳ đã thanh toán không được vượt quá kỳ hạn hợp đồng.')
     await api('/customers' + (c.id ? '/' + c.id : ''), c.id ? 'PATCH' : 'POST', {
       ...b, loan: Number(b.loan), tenor,
       payment_day: b.payment_day ? Number(b.payment_day) : null,
-      paid_periods: paid,
       insured: f.elements.insured.checked, holiday: f.elements.holiday.checked
     })
     closeModal()
